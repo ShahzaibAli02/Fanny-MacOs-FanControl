@@ -134,6 +134,12 @@ class FanViewModel: ObservableObject {
     private var deadbandedRuleTargetPercent: Double? = nil
     private var lastRuleEvaluationDate: Date? = nil
     private var heldControlTemperatures: [TriggerRule.SensorType: Double] = [:]
+    /// On/off state of threshold rules; releases only at threshold − hysteresis (P1-16).
+    private var thresholdLatch = ThresholdLatch()
+    /// Fan writes run one at a time; only the latest pending command per fan is kept, and a
+    /// reset drops pending sets (CLAUDE.md invariant 4). Accessed on the main thread only.
+    private var fanCommands = FanCommandCoalescer()
+    private let fanCommandQueue = DispatchQueue(label: "com.pair.FanControl.fan-commands", qos: .userInitiated)
     private var pendingCoolingTargetPercent: Double? = nil
     private var coolingConfirmationStartDate: Date? = nil
 
@@ -327,27 +333,38 @@ class FanViewModel: ObservableObject {
     }
     
     func setFanMode(fanId: Int, mode: Int, speed: Int? = nil) {
+        submitFanCommand(.set(fan: fanId, mode: mode, rpm: speed))
+    }
+
+    /// Queues a fan write. Call on the main thread.
+    private func submitFanCommand(_ command: FanCommand) {
+        guard FileManager.default.fileExists(atPath: helperPath) else { return }
+        if fanCommands.submit(command) {
+            runNextFanCommand()
+        }
+    }
+
+    /// Runs queued fan writes one at a time on a serial queue. Status is refreshed once when
+    /// the queue empties rather than after every write, which halves the helper launches
+    /// during a rule ramp.
+    private func runNextFanCommand() {
+        guard let command = fanCommands.next() else {
+            updateStatus()
+            return
+        }
         let path = helperPath
-        guard FileManager.default.fileExists(atPath: path) else { return }
-        
-        DispatchQueue.global(qos: .userInitiated).async {
+        fanCommandQueue.async {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: path)
-            
-            var args = ["set", "\(fanId)", "\(mode)"]
-            if mode == 1, let spd = speed {
-                args.append("\(spd)")
-            }
-            task.arguments = args
-            
+            task.arguments = command.helperArguments
             do {
                 try task.run()
                 task.waitUntilExit()
-                DispatchQueue.main.async {
-                    self.updateStatus()
-                }
             } catch {
-                print("Set fan failed: \(error)")
+                FileHandle.standardError.write(Data("Fan command \(command.helperArguments) failed: \(error)\n".utf8))
+            }
+            DispatchQueue.main.async {
+                self.runNextFanCommand()
             }
         }
     }
@@ -367,11 +384,20 @@ class FanViewModel: ObservableObject {
     }
     
     func changeFanSpeed(fanId: Int, speed: Int) {
-        if linkedFans {
+        if linkedFans, let source = fans.first(where: { $0.id == fanId }) {
             for fan in fans {
-                // Ensure we don't exceed the bounds of each specific fan
-                let boundedSpeed = min(max(speed, fan.minSpeed), fan.maxSpeed)
-                setFanMode(fanId: fan.id, mode: 1, speed: boundedSpeed)
+                // Linked fans follow the same percentage of their own range, so a fan with a
+                // wider range isn't capped at the other fan's maximum (P1-3).
+                let linkedSpeed = fan.id == fanId
+                    ? speed
+                    : FanMath.rpm(
+                        matching: speed,
+                        sourceMinimum: source.minSpeed,
+                        sourceMaximum: source.maxSpeed,
+                        targetMinimum: fan.minSpeed,
+                        targetMaximum: fan.maxSpeed
+                    )
+                setFanMode(fanId: fan.id, mode: 1, speed: linkedSpeed)
             }
         } else {
             setFanMode(fanId: fanId, mode: 1, speed: speed)
@@ -379,24 +405,7 @@ class FanViewModel: ObservableObject {
     }
     
     func resetAll() {
-        let path = helperPath
-        guard FileManager.default.fileExists(atPath: path) else { return }
-        
-        DispatchQueue.global(qos: .userInitiated).async {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: path)
-            task.arguments = ["reset"]
-            
-            do {
-                try task.run()
-                task.waitUntilExit()
-                DispatchQueue.main.async {
-                    self.updateStatus()
-                }
-            } catch {
-                print("Reset failed: \(error)")
-            }
-        }
+        submitFanCommand(.reset)
     }
     
     func setAllToPercentage(_ pct: Double) {
@@ -404,9 +413,8 @@ class FanViewModel: ObservableObject {
         guard FileManager.default.fileExists(atPath: path) else { return }
         
         for fan in fans {
-            let range = Double(fan.maxSpeed - fan.minSpeed)
-            let targetSpeed = Double(fan.minSpeed) + range * pct
-            setFanMode(fanId: fan.id, mode: 1, speed: Int(targetSpeed))
+            let targetSpeed = FanMath.rpm(forPercent: pct * 100, minimum: fan.minSpeed, maximum: fan.maxSpeed)
+            setFanMode(fanId: fan.id, mode: 1, speed: targetSpeed)
         }
     }
     
@@ -457,6 +465,7 @@ class FanViewModel: ObservableObject {
         deadbandedRuleTargetPercent = nil
         lastRuleEvaluationDate = nil
         heldControlTemperatures.removeAll()
+        thresholdLatch.reset()
         clearCoolingConfirmation()
     }
 
@@ -586,13 +595,21 @@ class FanViewModel: ObservableObject {
         guard isRulesEngineEnabled else { return }
         
         var maxTargetPercent: Double? = nil
-        
+        thresholdLatch.retain(only: Set(rules.filter { $0.isEnabled && $0.ruleType == .threshold }.map(\.id)))
+
         for rule in rules where rule.isEnabled {
             guard let measuredTemp = getTempFor(sensor: rule.sensor) else { continue }
             let currentTemp = temperatureForFanControl(measuredTemp, sensor: rule.sensor)
             
             if rule.ruleType == .threshold {
-                if currentTemp >= rule.thresholdTemp {
+                // The latch applies the hysteresis around the rule's own threshold, using the
+                // measured temperature so a rise is never delayed.
+                if thresholdLatch.isActive(
+                    ruleID: rule.id,
+                    temperature: measuredTemp,
+                    threshold: rule.thresholdTemp,
+                    hysteresis: coolingTemperatureHysteresis
+                ) {
                     if maxTargetPercent == nil || rule.targetSpeedPercent > maxTargetPercent! {
                         maxTargetPercent = rule.targetSpeedPercent
                     }

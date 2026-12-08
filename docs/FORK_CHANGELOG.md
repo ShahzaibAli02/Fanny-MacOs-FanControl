@@ -345,6 +345,21 @@ The helper's stdout carries only its JSON or status line: `SMC` diagnostics now
 go to stderr, and the app no longer merges the helper's stderr into the JSON it
 decodes (formerly KNOWN_ISSUES P1-7).
 
+Fixes from hardware testing on an M1 Pro MacBook Pro (macOS 27.2.1):
+
+- **Threshold rules no longer hunt** (formerly P1-16). With "CPU ≥ 50 °C → 80%" and
+  the CPU idling at 46–51 °C, the rule switched on and off every 15–30 s and the
+  fans cycled between about 58% and 80%. Each threshold rule now latches: on at
+  the threshold, off only at threshold − hysteresis (`Core/Control/ThresholdLatch.swift`).
+- **Linked fans follow the same percentage** of each fan's own range (formerly
+  P1-3). Fan 1 (1200–6241 RPM) was capped at fan 0's 5779 RPM maximum.
+- **Fan writes are serialized and coalesced** (formerly P0-4) by
+  `Core/Control/FanCommandCoalescer.swift`: one helper call at a time, only the
+  latest command per fan, and a reset drops pending sets so a stale set can't
+  land after it. Status is refreshed once per batch instead of after every write,
+  which cuts the helper launches during a rule ramp (up to ~4 per second and
+  82% app CPU were seen before).
+
 ## Known limitations and proposed follow-up
 
 1. **Apple SMC policy is private.** Do not describe this as Apple's fan curve or
@@ -355,11 +370,7 @@ decodes (formerly KNOWN_ISSUES P1-7).
    tested across ambient temperatures and workloads.
 3. **No fan fault diagnosis.** The app reads actual RPM but does not yet expose
    a sustained target-versus-actual fault alarm.
-4. **Linked manual slider semantics need review.** The global percentage path is
-   correctly per-fan, but the `linkedFans` path currently applies the initiating
-   slider's raw RPM to each fan and clamps it. A future change should project the
-   initiating fan's percentage into every other fan's own min/max range.
-5. **No native policy logger yet.** The history graph is useful, but an exportable
+4. **No native policy logger yet.** The history graph is useful, but an exportable
    CSV trace of CPU/GPU temperatures, each fan's actual/target RPM, rule demand,
    and final filtered command would make native-vs-custom comparison easier.
 

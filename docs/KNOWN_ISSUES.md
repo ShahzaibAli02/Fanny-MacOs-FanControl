@@ -39,15 +39,6 @@ when the app is hidden. Thermal control pauses in either case.
 plus `beginActivity(options: .userInitiatedAllowingIdleSystemSleep, …)` while rules or manual
 control are active.
 
-### P0-4. Helper writes run concurrently and out of order
-`ViewModels/FanViewModel.swift:312-394`. Every `setFanMode` / `resetAll` call spawns its own helper
-process on a global queue, with no serialization. On Apple Silicon one unlock can block for about
-38 s (`Core/SMC.swift:517-551`), so the rules engine, which can command every second, piles up
-concurrent setuid processes that race on `Ftst` and the mode keys. A `set` that's still in flight
-can land **after** a `reset` and re-force the fan.
-**Fix:** one serial command queue (or actor) that coalesces commands, keeping only the latest
-target per fan, and that cancels queued sets when a reset arrives.
-
 ### P0-5. Helper hangs and sensor loss aren't handled
 `ViewModels/FanViewModel.swift:256-310`. `waitUntilExit()` has no timeout. If the helper hangs,
 `isStatusUpdateInProgress` stays true and polling stops for good. If decoding fails, the stale
@@ -69,7 +60,6 @@ releasing to Auto before sleep.
 |---|---|---|
 | P1-1 | `FanViewModel.swift:326-334, 373-381` | The helper's exit status and output are ignored for `set` and `reset`, so failures never reach the user. |
 | P1-2 | `FanViewModel.swift:338-350` | Switching a fan to Manual drops it straight to **minimum RPM**. It should start from the current RPM or target. |
-| P1-3 | `FanViewModel.swift:352-362` | With linked fans, the initiating fan's raw RPM is applied to every fan and then clamped. It should apply the same *percentage* (also noted in FORK_CHANGELOG). |
 | P1-4 | `Core/SMC.swift:330-365` | Per-fan Auto on Apple Silicon leaves `Ftst=1`; only `reset` clears it. *(Hypothesis: macOS may not fully resume control until `Ftst=0`.)* `Ftst` should drop to 0 once every fan is auto. |
 | P1-5 | `Helper/main.swift:39-42`, `Core/SMC.swift:215-222` | **Fanless Macs:** if `FNum` is missing or 0, `getValue` returns nil (the zero filter) and the helper prints `{}`. `SystemStatusJSON` needs `fans`, so decoding fails and the UI shows "Reading SMC registers…" forever, with no temperatures. |
 | P1-6 | `Core/SMC.swift:215-222` | An all-zero payload is treated as "no value", but 0 RPM (fans stopped at idle on AS) and target 0 are legitimate. Today `?? 0` hides this, but it's fragile. |
@@ -80,7 +70,6 @@ releasing to Auto before sleep.
 | P1-12 | `Core/SMC.swift:231-263` | Signed fixed-point types (`sp78` and others) are decoded as unsigned, so negative values are wrong. Cosmetic today. |
 | P1-14 | `FanViewModel.swift:636-645` | Errors from autostart (`SMAppService`) registration are swallowed. |
 | P1-15 | `Views/RulesEngineView.swift:69` | `.padding(.horizontal, 24)` is hard-coded and ignores the compact layout. |
-| P1-16 | `FanViewModel.swift:475-476`, `evaluateRules` | **Threshold rules hunt when the temperature idles near the threshold.** Cooling hysteresis is measured from the last *peak*, not from the rule's threshold. Seen on an M1 Pro (macOS 27.2.1) with "CPU ≥ 50 °C → 80%" while the CPU read 46–51 °C (the max of ~15 noisy keys): a 51→46 dip releases the rule, the command falls at the fall rate, the next ≥50 reading re-arms it, and the fans cycled between about 58% and 80% every 15–30 s. Fix: latch each threshold rule, on at ≥ threshold and off only at ≤ threshold − hysteresis, in the pure control code with unit tests. |
 
 ## UI
 
@@ -115,7 +104,7 @@ back) are UI symptoms too.
   Foundation have a history of being attacked through environment variables and similar inputs.
   Authorization is also lost whenever the app bundle is replaced. Target model:
   **`SMAppService.daemon` + XPC** (macOS 13+). The daemon verifies the client's code-signing
-  requirement, keeps one persistent SMC connection, serializes writes (fixes P0-4), and owns a
+  requirement, keeps one persistent SMC connection, serializes writes, and owns a
   watchdog (fixes P0-1).
 - **P2-2 Cost.** One process spawn plus `IOServiceOpen` every second. A daemon with a long-lived
   connection removes it.

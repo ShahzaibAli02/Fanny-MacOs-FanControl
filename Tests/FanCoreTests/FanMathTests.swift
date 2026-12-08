@@ -33,4 +33,21 @@ final class FanMathTests: XCTestCase {
             XCTAssertEqual(FanMath.percent(forRPM: rpm, minimum: 1000, maximum: 5000)!, percent, accuracy: 0.05)
         }
     }
+
+    /// The M1 Pro ranges seen in testing: fan 0 is 1200–5779, fan 1 is 1200–6241 (P1-3).
+    func testLinkedFanMatchesTheSamePercentageOfItsOwnRange() {
+        func matched(_ rpm: Int) -> Int {
+            FanMath.rpm(matching: rpm, sourceMinimum: 1200, sourceMaximum: 5779,
+                        targetMinimum: 1200, targetMaximum: 6241)
+        }
+        XCTAssertEqual(matched(5779), 6241, "max maps to max, not capped at the source max")
+        XCTAssertEqual(matched(1200), 1200)
+        XCTAssertEqual(matched(4863), 5233, "80 % of each range")
+        XCTAssertEqual(matched(9000), 6241, "out-of-range input is clamped")
+    }
+
+    func testLinkedFanWithEmptySourceRangeUsesTargetMinimum() {
+        XCTAssertEqual(FanMath.rpm(matching: 3000, sourceMinimum: 2000, sourceMaximum: 2000,
+                                   targetMinimum: 1200, targetMaximum: 6241), 1200)
+    }
 }

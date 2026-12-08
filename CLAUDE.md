@@ -93,7 +93,9 @@ to the sources.
 | `Views/TempHistoryChartView.swift` | Swift Charts multi-series history with rolling window, hover inspection, min/max strip. |
 | `Views/SpinningFanView.swift` | Core Animation fan (`CABasicAnimation` on `transform.rotation.z`), speed `2·ratio^0.55` rev/s, paused while the app is inactive. **Keep it Core Animation**: SwiftUI Canvas redraws were profiled as costly. |
 | `Views/TempMetricCard.swift` | Currently unused (its cards were replaced by the chart). |
-| `Core/Control/FanMath.swift` | Pure percent ↔ RPM conversion (unit-tested). Not yet wired into the view model (Phase 1). |
+| `Core/Control/FanMath.swift` | Pure percent ↔ RPM conversion, including the linked-fan mapping (unit-tested). |
+| `Core/Control/ThresholdLatch.swift` | On/off state of threshold rules with hysteresis around the threshold (unit-tested). |
+| `Core/Control/FanCommandCoalescer.swift` | Serial fan-write queue state: latest command per fan, `reset` drops pending sets (unit-tested). |
 | `Core/Localization.swift` | `L10n.text` / `L10n.format` for runtime-built strings. |
 | `Localization/*.lproj` | en (dev), fr (verified), de/es/zh-Hans (unverified). |
 
@@ -153,16 +155,21 @@ Renaming a key loses user data, so migrate it instead.
 1. **Sample validation** (`acceptTemperature`). Valid bounds: CPU/GPU 10–115 °C, battery 5–70 °C.
    A sample that jumps more than 25 °C (battery: 8 °C) from the previous one is rejected and the
    previous value is kept. **This can latch forever; see KNOWN_ISSUES P0-2.**
-2. **Cooling hysteresis** per sensor (default 5 °C): rises pass through at once; falls pass only
-   once they're at least the hysteresis below the held value.
-3. Every enabled rule is evaluated and the **highest demand wins**. Threshold rule: `T ≥ thr →
-   pct`. Curve rule: linear `minSpeed…maxSpeed` across `minTemp…maxTemp`, 0 below `minTemp`.
+2. **Cooling hysteresis** (default 5 °C). Curve rules use a per-sensor held temperature: rises
+   pass through at once; falls pass only once they're at least the hysteresis below the held
+   value. Threshold rules use `ThresholdLatch` on the measured temperature: on at `T ≥ thr`, off
+   only at `T ≤ thr − hysteresis`, so a sensor idling near the threshold doesn't toggle the rule.
+3. Every enabled rule is evaluated and the **highest demand wins**. Threshold rule: latched →
+   `pct`. Curve rule: linear `minSpeed…maxSpeed` across `minTemp…maxTemp`, 0 below `minTemp`.
 4. **Deadband** (default 4%) plus a **cooling confirmation** (default 8 s): a lower target has to
    persist before it's accepted.
 5. **Slew limiter**: rise 6 %/s, fall 3 %/s (adjustable 0.5–10).
 6. **Emergency bypass**: a demand ≥ 90% skips steps 4 and 5.
 7. Apply through `setAllToPercentage` when the command moves ≥ 0.1%. When demand reaches 0 and
    the command ramps below 0.5%, call `resetAll()` to hand control back to macOS.
+8. Every fan write (`setFanMode`, `resetAll`) goes through `FanCommandCoalescer`: one helper call
+   at a time on a serial queue, only the latest pending command per fan, a `reset` drops pending
+   sets, and status is refreshed once when the queue empties.
 
 ## 5. Safety invariants (must always hold — PRs are reviewed against these)
 

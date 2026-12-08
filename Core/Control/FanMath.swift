@@ -21,4 +21,19 @@ enum FanMath {
         let value = 100 * Double(rpm - minimum) / Double(maximum - minimum)
         return min(max(value, 0), 100)
     }
+
+    /// The RPM on another fan that matches `rpm` on the source fan, as the same percentage of
+    /// each fan's own range. Linked fans use this so a fan with a wider range isn't capped at
+    /// the other fan's maximum (KNOWN_ISSUES P1-3). An empty source range maps to the
+    /// target's minimum.
+    static func rpm(
+        matching rpm: Int,
+        sourceMinimum: Int,
+        sourceMaximum: Int,
+        targetMinimum: Int,
+        targetMaximum: Int
+    ) -> Int {
+        let percent = percent(forRPM: rpm, minimum: sourceMinimum, maximum: sourceMaximum) ?? 0
+        return self.rpm(forPercent: percent, minimum: targetMinimum, maximum: targetMaximum)
+    }
 }

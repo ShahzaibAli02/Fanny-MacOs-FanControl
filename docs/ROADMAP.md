@@ -113,8 +113,9 @@ These are quick, important fixes that ship before the daemon. The pieces Phase 3
    - **Command coalescing:** keep the latest desired command per fan. Only one write is in flight
      at a time. `reset` clears the pending sets and bumps a generation counter, so a stale result
      is dropped.
-   - These fix P0-4, P0-5 (the hang), and P1-1. (P1-7 is already fixed: `get` no longer merges
-     stderr into the JSON pipe.) Every failure is published as
+   - These fix P0-5 (the hang) and P1-1. (Already done: P1-7, `get` no longer merges stderr into
+     the JSON pipe; P0-4, writes go through the serial, coalescing `FanCommandCoalescer`.)
+     Every failure is published as
      `lastError`, and the UI shows it in a banner.
 2. **Polling (P0-3):** add the timer with `RunLoop.main.add(timer, forMode: .common)`. While
    control is owned by Manual or Rules, hold
@@ -142,7 +143,6 @@ These are quick, important fixes that ship before the daemon. The pieces Phase 3
    Auto, set the owner to `.system`, and show a banner.
 7. **UX fixes:**
    - P1-2: switching a fan to Manual starts at its current target (or actual) RPM, not at minimum.
-   - P1-3: linked fans apply the same *percentage* to each fan, using `FanMath`.
    - P1-10: the mode picker maps through `FanMode(rawValue:)?.isAutomatic`.
    - P1-9: use `WindowGroup(id: "main")` and `@Environment(\.openWindow)`.
    - P1-14: show autostart errors.
