@@ -79,3 +79,20 @@
 "%@ --°" = "%@ --°";
 "BAT" = "电池";
 "Run in accessory mode" = "以辅助模式运行";
+
+/* Phase 2: control ownership, safety fallbacks and errors */
+"Fans controlled by macOS" = "风扇由 macOS 控制";
+"Fans under manual control" = "风扇处于手动控制";
+"Fans controlled by rules" = "风扇由规则控制";
+"Sensor data stale" = "传感器数据已过时";
+"Applying fan changes" = "正在应用风扇更改";
+"Dismiss" = "关闭";
+"This Mac has no fans" = "这台 Mac 没有风扇";
+"Temperatures are still recorded above. There is nothing to control." = "上方仍会记录温度。没有可控制的风扇。";
+"Sensor data lost. Fans were returned to macOS." = "传感器数据丢失。风扇已交还 macOS 控制。";
+"Authorize the helper before changing the fans." = "请先授权辅助工具，再更改风扇。";
+"Couldn’t change the fans (%@)." = "无法更改风扇（%@）。";
+"Rules were turned off after repeated fan write failures. Fans were returned to macOS." = "多次写入风扇失败后，规则已关闭。风扇已交还 macOS 控制。";
+"Rules paused while you control the fans manually." = "手动控制风扇期间，规则已暂停。";
+"Couldn’t change Open at Login: %@" = "无法更改登录时打开：%@";
+"Allow Fan Control in System Settings › General › Login Items." = "请在“系统设置 › 通用 › 登录项”中允许 Fan Control。";

@@ -109,7 +109,10 @@ To return your fans to macOS automatic controller management:
 
 - Select **Auto** in the mode picker for individual fans.
 - Click the **"Reset All to Auto"** button at the top/bottom of the window.
-- Closing the application will also automatically release manual control overrides.
+- Quitting the app (including logout and `kill`) returns the fans to Auto first. After a crash or
+  a force quit, the fans stay where they were until Fan Control is opened again, which releases them.
+- If the temperature readings stop for 10 seconds, or the Mac goes to sleep, the app also hands
+  the fans back to macOS.
 
 ---
 

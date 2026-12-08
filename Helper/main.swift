@@ -36,20 +36,19 @@ func printHelp() {
 func getStatus() {
     let smc = SMC.shared
     
-    guard let fanCountVal = smc.getValue("FNum") else {
-        print("{}")
-        return
-    }
-    
-    let fanCount = Int(fanCountVal)
+    // A missing `FNum`, or 0, means a fanless Mac: report no fans but still report the
+    // temperatures, so the app can show them (KNOWN_ISSUES P1-5). Fan ids stay below 10,
+    // because SMC keys are four characters.
+    let fanCount = min(max(Int(smc.getValue("FNum", allowZero: true) ?? 0), 0), 10)
     var fansList: [FanJSON] = []
-    
+
     for i in 0..<fanCount {
         let name = smc.getStringValue("F\(i)ID") ?? "Fan \(i)"
-        let current = Int(smc.getValue("F\(i)Ac") ?? 0)
-        let minS = Int(smc.getValue("F\(i)Mn") ?? 0)
-        let maxS = Int(smc.getValue("F\(i)Mx") ?? 0)
-        let target = Int(smc.getValue("F\(i)Tg") ?? 0)
+        // 0 RPM (a fan stopped at idle) and a 0 target are real values (P1-6).
+        let current = Int(smc.getValue("F\(i)Ac", allowZero: true) ?? 0)
+        let minS = Int(smc.getValue("F\(i)Mn", allowZero: true) ?? 0)
+        let maxS = Int(smc.getValue("F\(i)Mx", allowZero: true) ?? 0)
+        let target = Int(smc.getValue("F\(i)Tg", allowZero: true) ?? 0)
         
         let modeKey = smc.fanModeKey(i)
         let mode = Int(smc.getValue(modeKey) ?? 0)
@@ -188,7 +187,8 @@ func main() {
         }
         // This runs as root and any local user can invoke it, so only accept
         // fans that exist and positive speeds (setFanSpeed clamps to min/max).
-        let fanCount = Int(SMC.shared.getValue("FNum") ?? 0)
+        // Ids of 10 or more would make five-character keys, which the SMC code rejects.
+        let fanCount = min(Int(SMC.shared.getValue("FNum", allowZero: true) ?? 0), 10)
         guard (0..<fanCount).contains(fanId) else {
             print("ERROR: Invalid fanId \(fanId); this Mac has \(fanCount) fan(s)")
             exit(1)

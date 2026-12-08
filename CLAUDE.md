@@ -22,11 +22,11 @@ phase status current.
      `chartXSelection`, and `.contentTransition(.numericText())` are all allowed. Anything newer
      (e.g. macOS 26 `glassEffect`) needs `if #available`. Check API availability yourself.
    - Never claim a change "works". Say what you checked by reading the code. Verification
-     happens in CI (`.github/workflows/ci.yml`: `swift test` + `build.sh` on `macos-15`) and on
+     happens in CI (`.github/workflows/ci.yml`: `swift test` + `build.sh` on `macos-15-intel`, cross-compiling arm64) and on
      the user's Mac when it's attached through Remote Control (Bash with `_host`):
      `swift test`, `ARCHS=arm64 ./build.sh`, `open "Fan Control.app"`.
    - For a typecheck-only pass on a Mac:
-     `swiftc -typecheck -parse-as-library Core/SMC.swift Core/Localization.swift Models/*.swift ViewModels/*.swift Views/*.swift App/FanControlApp.swift`
+     `swiftc -typecheck -parse-as-library Core/SMC.swift Core/Localization.swift Core/Control/*.swift Models/*.swift ViewModels/*.swift Views/*.swift App/FanControlApp.swift`
 3. **SMC behaviour is model-specific and largely undocumented.** Don't describe a guess as fact.
    Mark it as *hypothesis — needs hardware verification* and say which Mac or chip would confirm it.
 4. **Don't claim to reproduce Apple's fan curve.** Apple's thermal policy and fan-to-zone mapping
@@ -47,7 +47,7 @@ to the sources.
 | `ARCHS` | `arm64 x86_64` | `arm64` builds faster. |
 | `MACOS_DEPLOYMENT_TARGET` | `14.0` | This is the API floor (also `Package.swift`, README). |
 
-- Source lists: `HELPER_SOURCES` = `Core/SMC.swift Helper/main.swift`. `APP_SOURCES` globs
+- Source lists: `HELPER_SOURCES` = `Core/SMC.swift Core/Control/SMCValueDecoding.swift Helper/main.swift`. `APP_SOURCES` globs
   `Models/ ViewModels/ Views/` but **lists `Core/*` files explicitly**. A new `Core/` file must be
   added to `build.sh` by hand.
 - The app is compiled with `-parse-as-library`. The helper isn't: it uses top-level code in `main.swift`.
@@ -65,7 +65,7 @@ to the sources.
 
 ```
 ┌──────────────── Fan Control.app (user, hardened runtime) ────────────────┐
-│ App/FanControlApp.swift   WindowGroup + MenuBarExtra, owns FanViewModel  │
+│ App/FanControlApp.swift   AppDelegate (owns FanViewModel), scenes        │
 │ ViewModels/FanViewModel   polling, rules engine, persistence, IPC        │
 │ Views/*                   SwiftUI + one Core Animation NSView            │
 └───────────────┬──────────────────────────────────────────────────────────┘
@@ -82,14 +82,16 @@ to the sources.
 
 | File | Role |
 |---|---|
-| `Core/SMC.swift` | Low-level SMC driver; **compiled into both binaries**. Reads/writes keys, decodes types, runs the Intel `FS!` and Apple Silicon `Ftst` sequences. Based on exelban/Stats. |
-| `Helper/main.swift` | CLI. Validates `fanId < FNum` and `speed > 0`. Picks temps: **CPU = max** valid of its key list, **GPU/battery = first** valid. **Redeclares `FanJSON`/`SystemStatusJSON`; keep it in sync with `Models/FanJSON.swift`.** |
+| `App/FanControlApp.swift` | `AppDelegate`: owns `FanViewModel`, applies the activation policy before launch, releases the fans on quit/SIGTERM/SIGINT/SIGHUP (`.terminateLater`, 20 s limit). `WindowGroup(id: "main")`, and the `MenuBarExtra` menu and label as separate observed views. |
+| `Core/SMC.swift` | Low-level SMC driver; **compiled into both binaries**. Reads/writes keys, runs the Intel `FS!` and Apple Silicon `Ftst` sequences. `getValue(_:allowZero:)` treats an all-zero payload as missing unless `allowZero` (fan count, RPMs) or a mode key. Based on exelban/Stats. |
+| `Helper/main.swift` | CLI. Validates `fanId < min(FNum, 10)` and `speed > 0`. A missing or zero `FNum` reports `"fans":[]` with temperatures (fanless Macs). Picks temps: **CPU = max** valid of its key list, **GPU/battery = first** valid. **Redeclares `FanJSON`/`SystemStatusJSON`; keep it in sync with `Models/FanJSON.swift`.** |
 | `Models/FanJSON.swift` | `FanJSON`, `SystemStatusJSON`, `TriggerRule` (threshold or curve; tolerant `Decodable`). |
 | `Models/TempRecord.swift` | History sample: cpu, gpu, battery, and `fanTargetPercent` (highest across fans). |
-| `ViewModels/FanViewModel.swift` | Everything else: auth check and AppleScript authorize, 1 s `Timer` poll, sample validation, control pipeline (§4), history (30 s samples kept for 24 h, in UserDefaults), menu bar title, autostart (`SMAppService.mainApp`), activation policy. |
-| `Views/ContentView.swift` | Layout: history chart → auth card → fan rows → rules → app settings. Compact layout below 900 pt height. Holds `WindowAccessor` and `MainWindowDelegate`; closing the window hides it. |
+| `ViewModels/FanViewModel.swift` | Everything else: auth check and AppleScript authorize, 1 s poll (`.common` run-loop mode), sample validation, control owner (§4), control pipeline (§4), write results and errors, sleep/wake, sensor watchdog, termination, history (30 s samples kept for 24 h, in UserDefaults), menu bar title, autostart (`SMAppService.mainApp`), activation policy. |
+| `Views/ContentView.swift` | Layout: header with owner pill → banners → history chart → auth card → fan rows (or "no fans") → rules → app settings. Compact layout below 900 pt height. Holds `WindowAccessor` and `MainWindowDelegate`; closing the window hides it. |
 | `Views/FanControlRow.swift` | One fan: spinning indicator, RPM, Auto/Manual picker, slider (50 RPM steps), presets. |
 | `Views/RulesEngineView.swift` | Rules list and the "Fan response" tuning sliders. |
+| `Views/ControlStatusViews.swift` | Owner pill (with write progress and stale-data warning), error and notice banners, fanless state. |
 | `Views/TempHistoryChartView.swift` | Swift Charts multi-series history with rolling window, hover inspection, min/max strip. |
 | `Views/SpinningFanView.swift` | Core Animation fan (`CABasicAnimation` on `transform.rotation.z`), speed `2·ratio^0.55` rev/s, paused while the app is inactive. **Keep it Core Animation**: SwiftUI Canvas redraws were profiled as costly. |
 | `Views/TempMetricCard.swift` | Currently unused (its cards were replaced by the chart). |
@@ -97,6 +99,10 @@ to the sources.
 | `Core/Control/ThresholdLatch.swift` | On/off state of threshold rules with hysteresis around the threshold (unit-tested). |
 | `Core/Control/FanCommandCoalescer.swift` | Serial fan-write queue state: latest command per fan, `reset` drops pending sets (unit-tested). |
 | `Core/Control/HelperProcess.swift` | Runs `smc-helper` with a time limit (`get` 3 s, `set` 45 s, `reset` 30 s; SIGTERM then SIGKILL), stdout and stderr kept apart (unit-tested). |
+| `Core/Control/TemperatureFilter.swift` | Per-sensor sample validation: bounds, rises accepted at once, large falls after 3 consistent samples, a lost sensor expires after 10 missed samples (unit-tested). |
+| `Core/Control/SensorWatchdog.swift` | Age of the last valid sample: stale after 5 s, release after 10 s (unit-tested). |
+| `Core/Control/ControlOwner.swift` | `system` / `manual` / `rules`. |
+| `Core/Control/SMCValueDecoding.swift` | Pure decoding of SMC payloads (signed `sp**`, `flt`, `fpe2`, `ui*`) and the `FS!` bitmask; **also compiled into the helper** (unit-tested). |
 | `Core/Localization.swift` | `L10n.text` / `L10n.format` for runtime-built strings. |
 | `Localization/*.lproj` | en (dev), fr (verified), de/es/zh-Hans (unverified). |
 
@@ -128,7 +134,7 @@ Renaming a key loses user data, so migrate it instead.
 | `ui8 ` `ui16` `ui32` | big-endian unsigned |
 | `flt ` | float32, **little-endian** (Apple Silicon fan and temp keys) |
 | `fpe2` | unsigned 14.2 fixed point, big-endian (Intel RPM) |
-| `sp78` etc. | signed fixed point; **the code decodes these as unsigned** (KNOWN_ISSUES) |
+| `sp78` etc. | signed fixed point, big-endian two's complement (`SMCValueDecoding`) |
 | `{fds` | fan descriptor; name in bytes 4–15 |
 
 | Key | Meaning |
@@ -153,9 +159,10 @@ Renaming a key loses user data, so migrate it instead.
 - Every percentage is per fan: `rpm = Mn + pct × (Mx − Mn)`.
 
 ### Rules → command pipeline (`FanViewModel.evaluateRules`, once per poll)
-1. **Sample validation** (`acceptTemperature`). Valid bounds: CPU/GPU 10–115 °C, battery 5–70 °C.
-   A sample that jumps more than 25 °C (battery: 8 °C) from the previous one is rejected and the
-   previous value is kept. **This can latch forever; see KNOWN_ISSUES P0-2.**
+1. **Sample validation** (`TemperatureFilter`, one per sensor). Valid bounds: CPU/GPU 10–115 °C,
+   battery 5–70 °C. A rise is accepted at once. A fall of more than 25 °C (battery: 8 °C) is
+   accepted after 3 consistent samples. After 10 missing or invalid samples the sensor reads nil,
+   so its rules stop contributing. The filters are reset on wake.
 2. **Cooling hysteresis** (default 5 °C). Curve rules use a per-sensor held temperature: rises
    pass through at once; falls pass only once they're at least the hysteresis below the held
    value. Threshold rules use `ThresholdLatch` on the measured temperature: on at `T ≥ thr`, off
@@ -166,21 +173,42 @@ Renaming a key loses user data, so migrate it instead.
    persist before it's accepted.
 5. **Slew limiter**: rise 6 %/s, fall 3 %/s (adjustable 0.5–10).
 6. **Emergency bypass**: a demand ≥ 90% skips steps 4 and 5.
-7. Apply through `setAllToPercentage` when the command moves ≥ 0.1%. When demand reaches 0 and
-   the command ramps below 0.5%, call `resetAll()` to hand control back to macOS.
-8. Every fan write (`setFanMode`, `resetAll`) goes through `FanCommandCoalescer`: one helper call
+7. Apply through `applyRulePercentage` when the command moves ≥ 0.1%. When demand reaches 0 and
+   the command ramps below 0.5%, `releaseFans()` (a `reset`) hands control back to macOS.
+8. Every fan write (`setFanMode`, `releaseFans`) goes through `FanCommandCoalescer`: one helper call
    at a time on a serial queue, only the latest pending command per fan, a `reset` drops pending
    sets. Writes never trigger a status refresh themselves: a refresh re-runs `evaluateRules`,
    which during a ramp queues another sub-percent step, so they fed back into each other
    (387 writes/min were measured). Rules are evaluated once per one-second poll.
 9. Every helper call goes through `HelperProcess.run` with a time limit, so a hung helper can't
-   stop polling or hold up a queued `reset`. Write failures are logged to stderr only (P1-1).
+   stop polling or hold up a queued `reset`.
+10. **Write results.** A failure shows a banner (`fanCommandError`). A failed `set` queues a
+    `reset`; a manual setting ends, and after 3 consecutive failed `set`s the rules engine is
+    turned off. Only a successful `set` clears a `set` failure.
+
+### Who controls the fans (`controlOwner`)
+- `system`: nothing forced. `manual`: the user's mode, slider or preset (window or menu).
+  `rules`: the rules engine is on; it forces fans only while a rule demands cooling.
+- A manual action while rules are on turns the engine off ("Rules paused" notice) without a reset,
+  then sends its own speeds. Turning rules on releases a manual setting first. Reset, or the last
+  manual fan going back to Auto, sends `reset` and sets `system` (and turns rules off).
+- `displayedOwner` shows `system` while the helper isn't authorized.
+- The poll timer runs in `.common` mode, and a `ProcessInfo` activity (no App Nap) is held while
+  the owner isn't `system`.
+- **Sensor watchdog:** `pollTick` checks it every second even if `get` is hanging. 5 s without a
+  valid sample shows "Sensor data stale"; 10 s while the owner isn't `system` releases the fans
+  (manual ends; the rules engine stays on and resumes with fresh readings).
+- **Sleep:** `willSleep` queues a `reset` and stops writes; `didWake` resets filters, controller
+  state and watchdog, then on the first sample re-applies a manual setting or lets the rules run.
+- **Launch and wake reconciliation:** on the first sample, fans reported forced while the app
+  isn't forcing them (left by a crash or `kill -9`) are released once.
 
 ## 5. Safety invariants (must always hold — PRs are reviewed against these)
 
 1. **Control returns to macOS** on: user reset, rules engine disabled or cleared, app quit,
-   app crash or kill, helper failure, sustained sensor loss, and sleep. *(Quit, crash, sleep, and
-   sensor loss are **not implemented yet**; see P0 in KNOWN_ISSUES.)*
+   app crash or kill, helper failure, sustained sensor loss, and sleep. *(A crash or `kill -9`
+   is only handled at the next launch until the Phase 3 daemon; release before sleep is
+   unverified on hardware. See P0 in KNOWN_ISSUES.)*
 2. **Heat responses are never delayed.** Smoothing applies only to cooling or acoustics. A rise
    must reach the controller within one poll.
 3. **Thermal control keeps running** whatever the UI is doing: hidden, occluded, menu open,
@@ -246,8 +274,8 @@ Run on a real Mac and report the model and chip. Use `tools/thermal-load` for re
    auto resumes, which you can see by RPM dropping to the idle curve.
 2. Rules: CPU load raises the command promptly, cooling ramps down gently, and the rules clear back
    to Auto.
-3. Quit, force-quit, and `kill -9` while fans are forced → fans must return to auto *(currently
-   fail)*.
+3. Quit, `kill` (SIGTERM), and Ctrl-C while fans are forced → fans return to auto. Force-quit
+   and `kill -9` → fans stay forced until the next launch releases them *(Phase 3 fixes this)*.
 4. Sleep and wake with rules active; hold the menu-bar menu open for 30 s under load; hide the
    window for 5 min. Control must keep working.
 5. Linked fans on a two-fan Mac; any fanless Mac (MacBook Air) should show a graceful state.

@@ -3,6 +3,8 @@ import SwiftUI
 // MARK: - Auto-Trigger Rules Engine Views
 struct RulesEngineView: View {
     @ObservedObject var viewModel: FanViewModel
+    /// Matches the main window's side padding: 16 pt in the compact layout, 24 otherwise (P1-15).
+    var horizontalPadding: CGFloat = 24
     
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -66,7 +68,7 @@ struct RulesEngineView: View {
             RoundedRectangle(cornerRadius: 16)
                 .stroke(viewModel.isRulesEngineEnabled ? Color.purple.opacity(0.2) : Color.white.opacity(0.04), lineWidth: 1)
         )
-        .padding(.horizontal, 24)
+        .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

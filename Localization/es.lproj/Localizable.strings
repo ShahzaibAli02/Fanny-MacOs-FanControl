@@ -78,3 +78,20 @@
 "%@ %.0f°" = "%@ %.0f°";
 "%@ --°" = "%@ --°";
 "BAT" = "BAT";
+
+/* Phase 2: control ownership, safety fallbacks and errors */
+"Fans controlled by macOS" = "Ventiladores controlados por macOS";
+"Fans under manual control" = "Ventiladores en control manual";
+"Fans controlled by rules" = "Ventiladores controlados por reglas";
+"Sensor data stale" = "Datos de sensores desactualizados";
+"Applying fan changes" = "Aplicando cambios en los ventiladores";
+"Dismiss" = "Descartar";
+"This Mac has no fans" = "Este Mac no tiene ventiladores";
+"Temperatures are still recorded above. There is nothing to control." = "Las temperaturas se siguen registrando arriba. No hay nada que controlar.";
+"Sensor data lost. Fans were returned to macOS." = "Se perdieron los datos de los sensores. Los ventiladores volvieron a macOS.";
+"Authorize the helper before changing the fans." = "Autoriza la herramienta auxiliar antes de cambiar los ventiladores.";
+"Couldn’t change the fans (%@)." = "No se pudieron cambiar los ventiladores (%@).";
+"Rules were turned off after repeated fan write failures. Fans were returned to macOS." = "Las reglas se desactivaron tras varios fallos de escritura. Los ventiladores volvieron a macOS.";
+"Rules paused while you control the fans manually." = "Reglas en pausa mientras controlas los ventiladores manualmente.";
+"Couldn’t change Open at Login: %@" = "No se pudo cambiar Abrir al iniciar sesión: %@";
+"Allow Fan Control in System Settings › General › Login Items." = "Permite Fan Control en Ajustes del Sistema › General › Ítems de inicio.";

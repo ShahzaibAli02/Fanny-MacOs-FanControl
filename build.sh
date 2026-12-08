@@ -35,6 +35,7 @@ SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
 
 HELPER_SOURCES=(
     Core/SMC.swift
+    Core/Control/SMCValueDecoding.swift
     Helper/main.swift
 )
 

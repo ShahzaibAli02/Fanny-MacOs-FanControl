@@ -1,6 +1,8 @@
 # Roadmap: make Fan Control safe, reliable, and beautiful
 
-**Status:** Phase 0 in review (includes Amendment A.0). Update this line when a phase's PR merges.
+**Status:** Phase 0 merged (PR #2, includes Amendment A.0). Phase 2 in review, awaiting CI and
+the hardware checks (Phase 1 not started; its `TemperatureFilter` landed early with Phase 2).
+Update this line when a phase's PR merges.
 
 ## Context
 A full code review (now in `CLAUDE.md` and `docs/KNOWN_ISSUES.md`, merged in PR #1) found 6 P0
@@ -80,7 +82,8 @@ logic out of `ViewModels/FanViewModel.swift`:
   `typealias TriggerRule.SensorType = SensorKind` so the persisted `triggerRules` JSON keeps
   decoding. Move `TriggerRule` into `Core/Control/` too, because the evaluator needs it, and remove
   it from `Models/FanJSON.swift`.
-- `TemperatureFilter.swift`: replaces `acceptTemperature` and `cleanHistoricalTemperature`. Same
+- *(Done early, in Phase 2, because wake handling needs it.)* `TemperatureFilter.swift`: replaces
+  `acceptTemperature` and `cleanHistoricalTemperature`. Same
   bounds (CPU/GPU 10–115, battery 5–70) and max step (25 / 8). **New:** a candidate outside the max
   step becomes `pending`. If **3 consecutive** candidates fall within max step of each other, the new
   level is accepted (P0-2). `reset()` exists for wake.
@@ -105,6 +108,19 @@ logic out of `ViewModels/FanViewModel.swift`:
 
 ## Phase 2: P0 safety in the current setuid architecture (medium)
 These are quick, important fixes that ship before the daemon. The pieces Phase 3 reuses are marked ⟳.
+
+**Implementation notes (2026-12-08).** Items 1–8 are written; item 8's P1-4 experiment and item 9
+need the user's Mac. Differences from the plan below:
+- Item 1 became `Core/Control/HelperProcess.swift` plus `FanCommandCoalescer` (done during Phase 0)
+  instead of a `HelperClient` facade; results are surfaced through `fanCommandError`.
+- Item 3: manual actions turn the rules engine off with a notice; Reset also turns it off.
+- Item 4: quitting doesn't block the main thread; it returns `.terminateLater`, queues `reset`
+  through the coalescer (so it can't race an in-flight `set`), and replies when the queue is empty
+  or after 20 s. Fans found forced on the first sample after launch are released (crash recovery).
+- Item 6 adds a per-sensor expiry in `TemperatureFilter` (10 missed samples), so a rule never acts
+  on a frozen reading of one lost sensor.
+- Item 8: P2-8 was already fixed. P1-4 is mitigated without the experiment: the app sends `reset`
+  (which writes `Ftst=0`) when the last manual fan returns to Auto.
 1. ⟳ **`ViewModels/HelperClient.swift`** (new, `@MainActor` facade with a serial background queue):
    - `run(args, timeout) async -> HelperResult {exitCode, stdout, stderr}`, with **separate**
      stdout and stderr pipes, reading both before `waitUntilExit`. On timeout: `terminate()`, then
