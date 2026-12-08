@@ -172,73 +172,65 @@ struct TempHistoryChartView: View {
         }
     }
 
+    private var displayedSeries: [ChartSeries] {
+        var series: [ChartSeries] = selectedSensors.map { ChartSeries.sensor($0) }
+        if showFanTargetHistory { series.append(.fanTarget) }
+        return series
+    }
+
+    private func pointsBySeries(
+        _ series: [ChartSeries],
+        from windowStart: Date,
+        through now: Date
+    ) -> [ChartSeries: [ChartPoint]] {
+        var result: [ChartSeries: [ChartPoint]] = [:]
+        for item in series {
+            result[item] = points(for: item, from: windowStart, through: now)
+        }
+        return result
+    }
+
+    /// The point of each displayed series nearest the inspected instant, if any.
+    private func hoverPoints(
+        _ series: [ChartSeries],
+        in pointsBySeries: [ChartSeries: [ChartPoint]]
+    ) -> [ChartPoint] {
+        guard let time = hoveredTime else { return [] }
+        return series.compactMap { item -> ChartPoint? in
+            pointsBySeries[item]?.min { first, second in
+                abs(first.time.timeIntervalSince(time)) < abs(second.time.timeIntervalSince(time))
+            }
+        }
+    }
+
+    private static func scaleMaximum(for points: [ChartPoint]) -> Double {
+        let highest: Double = points.map(\.value).max() ?? 0
+        return max(105.0, (highest / 5.0).rounded(.up) * 5.0)
+    }
+
     var body: some View {
         // The graph is a rolling window ending at the present moment, rather
         // than a calendar-day view beginning at midnight.
-        let now = Date()
-        let windowStart = now.addingTimeInterval(-selectedTimeWindow.interval)
-        let displayedSeries = selectedSensors.map(ChartSeries.sensor)
-            + (showFanTargetHistory ? [.fanTarget] : [])
-        let pointsBySeries: [ChartSeries: [ChartPoint]] = Dictionary(
-            uniqueKeysWithValues: displayedSeries.map { series in
-                (series, points(for: series, from: windowStart, through: now))
-            }
+        let now: Date = Date()
+        let windowStart: Date = now.addingTimeInterval(-selectedTimeWindow.interval)
+        let displayedSeries: [ChartSeries] = self.displayedSeries
+        let pointsBySeries: [ChartSeries: [ChartPoint]] = self.pointsBySeries(
+            displayedSeries, from: windowStart, through: now
         )
-        let allPoints = displayedSeries.flatMap { pointsBySeries[$0] ?? [] }
-        let hoverPoints = hoveredTime.map { time in
-            displayedSeries.compactMap { series in
-                pointsBySeries[series]?.min {
-                    abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time))
-                }
-            }
-        } ?? []
+        let allPoints: [ChartPoint] = displayedSeries.flatMap { pointsBySeries[$0] ?? [] }
+        let hoverPoints: [ChartPoint] = self.hoverPoints(displayedSeries, in: pointsBySeries)
         // This is the one values strip for the chart: live values normally,
         // or values at the inspected instant while the pointer is in the graph.
-        let inspectionPoints = hoverPoints.isEmpty
+        let inspectionPoints: [ChartPoint] = hoverPoints.isEmpty
             ? displayedSeries.compactMap { pointsBySeries[$0]?.last }
             : hoverPoints
-        let chartScaleMaximum = max(
-            105.0,
-            ceil((allPoints.map(\.value).max() ?? 0.0) / 5.0) * 5.0
-        )
+        let chartScaleMaximum: Double = Self.scaleMaximum(for: allPoints)
 
+        // The body is split into small helpers below: as one expression it was too large
+        // for CI's compiler to type-check in reasonable time.
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                HStack(spacing: 8) {
-                    Image(systemName: "chart.xyaxis.line")
-                        .foregroundColor(.cyan)
-                        .font(.system(size: 14, weight: .bold))
-                    Text("Temperature & fan target history")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.white)
-                }
-
-                Spacer()
-
-                Picker("History duration", selection: $timeWindowRawValue) {
-                    ForEach(TimeWindow.allCases) { window in
-                        Text(window.label).tag(window.rawValue)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(width: 112)
-                .help(L10n.text("Choose the rolling time range shown in the graph"))
-            }
-
-            HStack(spacing: 10) {
-                Color.clear.frame(width: summaryLabelWidth, height: 1)
-                sensorToggle(.cpu, isOn: $showCPUHistory)
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                sensorToggle(.gpu, isOn: $showGPUHistory)
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                sensorToggle(.battery, isOn: $showBatteryHistory)
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                fanTargetToggle
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            }
-            // Match the inset of the value rows below so the columns line up.
-            .padding(.horizontal, 8)
+            header
+            seriesToggleRow
 
             if selectedSensors.isEmpty && !showFanTargetHistory {
                 emptyState(
@@ -251,139 +243,21 @@ struct TempHistoryChartView: View {
                     message: "No temperature data recorded in this time range yet."
                 )
             } else {
-                HStack(spacing: 10) {
-                    Text(hoveredTime == nil ? L10n.text("Now") : timeFormatter.string(from: hoveredTime!))
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.gray)
-                        .frame(width: summaryLabelWidth, alignment: .leading)
-
-                    inspectionColumn(for: .sensor(.cpu), in: inspectionPoints)
-                    inspectionColumn(for: .sensor(.gpu), in: inspectionPoints)
-                    inspectionColumn(for: .sensor(.battery), in: inspectionPoints)
-                    inspectionColumn(for: .fanTarget, in: inspectionPoints)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(Color.white.opacity(0.06))
-                .cornerRadius(6)
-
-                HStack(spacing: 10) {
-                    Text("Range")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.gray)
-                        .frame(width: summaryLabelWidth, alignment: .leading)
-                    periodRangeColumn(for: .sensor(.cpu), points: pointsBySeries[.sensor(.cpu)])
-                    periodRangeColumn(for: .sensor(.gpu), points: pointsBySeries[.sensor(.gpu)])
-                    periodRangeColumn(for: .sensor(.battery), points: pointsBySeries[.sensor(.battery)])
-                    periodRangeColumn(for: .fanTarget, points: pointsBySeries[.fanTarget])
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.white.opacity(0.035))
-                .cornerRadius(6)
+                inspectionRow(inspectionPoints)
+                rangeRow(pointsBySeries)
 
                 Text("Shared scale: temperature in °C; blue fan target in % (limited to 100%).")
                     .font(.system(size: 9))
                     .foregroundColor(.gray)
 
-                Chart {
-                    ForEach(selectedSensors, id: \.self) { sensor in
-                        ForEach(pointsBySeries[.sensor(sensor)] ?? []) { point in
-                            LineMark(
-                                x: .value("Time", point.time),
-                                y: .value("Temperature", point.value),
-                                series: .value("Sensor", sensor.rawValue)
-                            )
-                            .foregroundStyle(sensorColor(sensor))
-                            .interpolationMethod(.monotone)
-                        }
-                    }
-
-                    if showFanTargetHistory {
-                        ForEach(pointsBySeries[.fanTarget] ?? []) { point in
-                            LineMark(
-                                x: .value("Time", point.time),
-                                y: .value("Fan target", point.value),
-                                series: .value("Series", "Fan target")
-                            )
-                            .foregroundStyle(Color.cyan)
-                            .lineStyle(StrokeStyle(lineWidth: 2.2))
-                            .interpolationMethod(.stepCenter)
-                        }
-                    }
-
-                    if let hoveredTime {
-                        RuleMark(x: .value("Hover Time", hoveredTime))
-                            .foregroundStyle(Color.white.opacity(0.25))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
-
-                        ForEach(hoverPoints) { point in
-                            PointMark(
-                                x: .value("Hover Time", point.time),
-                                y: .value("Hover Value", point.value)
-                            )
-                            .foregroundStyle(seriesColor(point.series))
-                            .symbolSize(80)
-                        }
-                    }
-                }
-                .chartXScale(domain: windowStart...now)
-                .chartYScale(domain: 0.0...chartScaleMaximum)
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 6)) { _ in
-                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.8))
-                            .foregroundStyle(Color.white.opacity(0.14))
-                        AxisTick(stroke: StrokeStyle(lineWidth: 0.8))
-                            .foregroundStyle(Color.white.opacity(0.18))
-                        AxisValueLabel(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
-                            .foregroundStyle(Color.gray)
-                            .font(.system(size: 9))
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(values: .stride(by: 5)) { value in
-                        if let temperature = value.as(Double.self) {
-                            let roundedTemperature = Int(temperature.rounded())
-                            let isMajor = roundedTemperature.isMultiple(of: 10)
-                            AxisGridLine(stroke: StrokeStyle(lineWidth: isMajor ? 0.9 : 0.4))
-                                .foregroundStyle(Color.white.opacity(isMajor ? 0.18 : 0.08))
-                            if isMajor {
-                                AxisTick(stroke: StrokeStyle(lineWidth: 0.9))
-                                    .foregroundStyle(Color.white.opacity(0.22))
-                            AxisValueLabel {
-                                Text(String(format: "%.0f", temperature))
-                                        .foregroundColor(.gray)
-                                        .font(.system(size: 9))
-                                }
-                            }
-                        }
-                    }
-                }
-                .chartOverlay { proxy in
-                    GeometryReader { _ in
-                        Rectangle()
-                            .fill(Color.clear)
-                            .contentShape(Rectangle())
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { value in
-                                        updateHoveredTime(at: value.location.x, using: proxy, from: allPoints)
-                                    }
-                                    .onEnded { _ in
-                                        hoveredTime = nil
-                                    }
-                            )
-                            .onContinuousHover { phase in
-                                switch phase {
-                                case .active(let location):
-                                    updateHoveredTime(at: location.x, using: proxy, from: allPoints)
-                                case .ended:
-                                    hoveredTime = nil
-                                }
-                            }
-                    }
-                }
-                .frame(height: compactLayout ? 160 : 240)
+                historyChart(
+                    pointsBySeries: pointsBySeries,
+                    hoverPoints: hoverPoints,
+                    allPoints: allPoints,
+                    windowStart: windowStart,
+                    now: now,
+                    chartScaleMaximum: chartScaleMaximum
+                )
             }
         }
         .padding(compactLayout ? 12 : 16)
@@ -393,13 +267,217 @@ struct TempHistoryChartView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Color.white.opacity(0.05), lineWidth: 1)
         )
-        // Explicit two-parameter closures pick the macOS 14 overload directly. The
-        // zero-parameter form made CI's compiler time out type-checking this body.
         .onChange(of: displayedSeries) { _, _ in
             hoveredTime = nil
         }
         .onChange(of: timeWindowRawValue) { _, _ in
             hoveredTime = nil
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            HStack(spacing: 8) {
+                Image(systemName: "chart.xyaxis.line")
+                    .foregroundColor(.cyan)
+                    .font(.system(size: 14, weight: .bold))
+                Text("Temperature & fan target history")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white)
+            }
+
+            Spacer()
+
+            Picker("History duration", selection: $timeWindowRawValue) {
+                ForEach(TimeWindow.allCases) { window in
+                    Text(window.label).tag(window.rawValue)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(width: 112)
+            .help(L10n.text("Choose the rolling time range shown in the graph"))
+        }
+    }
+
+    private var seriesToggleRow: some View {
+        HStack(spacing: 10) {
+            Color.clear.frame(width: summaryLabelWidth, height: 1)
+            sensorToggle(.cpu, isOn: $showCPUHistory)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            sensorToggle(.gpu, isOn: $showGPUHistory)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            sensorToggle(.battery, isOn: $showBatteryHistory)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            fanTargetToggle
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
+        // Match the inset of the value rows below so the columns line up.
+        .padding(.horizontal, 8)
+    }
+
+    private func inspectionRow(_ inspectionPoints: [ChartPoint]) -> some View {
+        let label: String = hoveredTime.map { timeFormatter.string(from: $0) } ?? L10n.text("Now")
+        return HStack(spacing: 10) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.gray)
+                .frame(width: summaryLabelWidth, alignment: .leading)
+
+            inspectionColumn(for: .sensor(.cpu), in: inspectionPoints)
+            inspectionColumn(for: .sensor(.gpu), in: inspectionPoints)
+            inspectionColumn(for: .sensor(.battery), in: inspectionPoints)
+            inspectionColumn(for: .fanTarget, in: inspectionPoints)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color.white.opacity(0.06))
+        .cornerRadius(6)
+    }
+
+    private func rangeRow(_ pointsBySeries: [ChartSeries: [ChartPoint]]) -> some View {
+        HStack(spacing: 10) {
+            Text("Range")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.gray)
+                .frame(width: summaryLabelWidth, alignment: .leading)
+            periodRangeColumn(for: .sensor(.cpu), points: pointsBySeries[.sensor(.cpu)])
+            periodRangeColumn(for: .sensor(.gpu), points: pointsBySeries[.sensor(.gpu)])
+            periodRangeColumn(for: .sensor(.battery), points: pointsBySeries[.sensor(.battery)])
+            periodRangeColumn(for: .fanTarget, points: pointsBySeries[.fanTarget])
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.white.opacity(0.035))
+        .cornerRadius(6)
+    }
+
+    private func historyChart(
+        pointsBySeries: [ChartSeries: [ChartPoint]],
+        hoverPoints: [ChartPoint],
+        allPoints: [ChartPoint],
+        windowStart: Date,
+        now: Date,
+        chartScaleMaximum: Double
+    ) -> some View {
+        Chart {
+            sensorMarks(pointsBySeries)
+            fanTargetMarks(pointsBySeries)
+            hoverMarks(hoverPoints)
+        }
+        .chartXScale(domain: windowStart...now)
+        .chartYScale(domain: 0.0...chartScaleMaximum)
+        .chartXAxis { xAxisMarks }
+        .chartYAxis { yAxisMarks }
+        .chartOverlay { proxy in
+            hoverOverlay(proxy: proxy, allPoints: allPoints)
+        }
+        .frame(height: compactLayout ? 160 : 240)
+    }
+
+    @ChartContentBuilder
+    private func sensorMarks(_ pointsBySeries: [ChartSeries: [ChartPoint]]) -> some ChartContent {
+        ForEach(selectedSensors, id: \.self) { sensor in
+            ForEach(pointsBySeries[.sensor(sensor)] ?? []) { point in
+                LineMark(
+                    x: .value("Time", point.time),
+                    y: .value("Temperature", point.value),
+                    series: .value("Sensor", sensor.rawValue)
+                )
+                .foregroundStyle(sensorColor(sensor))
+                .interpolationMethod(.monotone)
+            }
+        }
+    }
+
+    @ChartContentBuilder
+    private func fanTargetMarks(_ pointsBySeries: [ChartSeries: [ChartPoint]]) -> some ChartContent {
+        if showFanTargetHistory {
+            ForEach(pointsBySeries[.fanTarget] ?? []) { point in
+                LineMark(
+                    x: .value("Time", point.time),
+                    y: .value("Fan target", point.value),
+                    series: .value("Series", "Fan target")
+                )
+                .foregroundStyle(Color.cyan)
+                .lineStyle(StrokeStyle(lineWidth: 2.2))
+                .interpolationMethod(.stepCenter)
+            }
+        }
+    }
+
+    @ChartContentBuilder
+    private func hoverMarks(_ hoverPoints: [ChartPoint]) -> some ChartContent {
+        if let hoveredTime {
+            RuleMark(x: .value("Hover Time", hoveredTime))
+                .foregroundStyle(Color.white.opacity(0.25))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
+
+            ForEach(hoverPoints) { point in
+                PointMark(
+                    x: .value("Hover Time", point.time),
+                    y: .value("Hover Value", point.value)
+                )
+                .foregroundStyle(seriesColor(point.series))
+                .symbolSize(80)
+            }
+        }
+    }
+
+    private var xAxisMarks: some AxisContent {
+        AxisMarks(values: .automatic(desiredCount: 6)) { _ in
+            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.8))
+                .foregroundStyle(Color.white.opacity(0.14))
+            AxisTick(stroke: StrokeStyle(lineWidth: 0.8))
+                .foregroundStyle(Color.white.opacity(0.18))
+            AxisValueLabel(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+                .foregroundStyle(Color.gray)
+                .font(.system(size: 9))
+        }
+    }
+
+    private var yAxisMarks: some AxisContent {
+        AxisMarks(values: .stride(by: 5)) { value in
+            if let temperature = value.as(Double.self) {
+                let roundedTemperature = Int(temperature.rounded())
+                let isMajor = roundedTemperature.isMultiple(of: 10)
+                AxisGridLine(stroke: StrokeStyle(lineWidth: isMajor ? 0.9 : 0.4))
+                    .foregroundStyle(Color.white.opacity(isMajor ? 0.18 : 0.08))
+                if isMajor {
+                    AxisTick(stroke: StrokeStyle(lineWidth: 0.9))
+                        .foregroundStyle(Color.white.opacity(0.22))
+                    AxisValueLabel {
+                        Text(String(format: "%.0f", temperature))
+                            .foregroundColor(.gray)
+                            .font(.system(size: 9))
+                    }
+                }
+            }
+        }
+    }
+
+    private func hoverOverlay(proxy: ChartProxy, allPoints: [ChartPoint]) -> some View {
+        GeometryReader { _ in
+            Rectangle()
+                .fill(Color.clear)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            updateHoveredTime(at: value.location.x, using: proxy, from: allPoints)
+                        }
+                        .onEnded { _ in
+                            hoveredTime = nil
+                        }
+                )
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let location):
+                        updateHoveredTime(at: location.x, using: proxy, from: allPoints)
+                    case .ended:
+                        hoveredTime = nil
+                    }
+                }
         }
     }
 
