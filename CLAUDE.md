@@ -1,0 +1,216 @@
+# CLAUDE.md — macOS Fan Control
+
+Native SwiftUI app that monitors and controls MacBook fans via the AppleSMC, on Intel and
+Apple Silicon. Goal: **the safest, most reliable, most beautiful fan controller for macOS.**
+Fork of `ShahzaibAli02/Fanny-MacOs-FanControl` (MIT). Origin: `jptorres26/MacOs-FanControl`.
+
+The open defect and risk register is **`docs/KNOWN_ISSUES.md`**. Read it before changing
+control, SMC, or helper code. Update it in the same commit that fixes or finds an issue.
+
+---
+
+## 1. Ground rules (read first)
+
+1. **Safety beats features.** A fan controller that leaves fans forced low, or stops reacting
+   to heat, is worse than no app. Every change must keep the invariants in §5.
+2. **You cannot build or run this here.** The cloud container is Linux with no Swift toolchain,
+   no macOS SDK, and no SMC. So:
+   - Write code against **macOS 13 APIs**: no `@Observable`; use `onChange(of:) { newValue in }`
+     (the one-argument form) and `ObservableObject`/`@Published`. Check API availability yourself.
+   - Never claim a change "works". Say what you checked by reading the code, and give the user
+     the exact commands for their Mac: `ARCHS=arm64 SIGNING_IDENTITY=- ./build.sh` and then
+     `open "Fan Control.app"`.
+   - For a typecheck-only pass on a Mac:
+     `swiftc -typecheck -parse-as-library Core/SMC.swift Core/Localization.swift Models/*.swift ViewModels/*.swift Views/*.swift App/FanControlApp.swift`
+3. **SMC behaviour is model-specific and largely undocumented.** Don't describe a guess as fact.
+   Mark it as *hypothesis — needs hardware verification* and say which Mac or chip would confirm it.
+4. **Don't claim to reproduce Apple's fan curve.** Apple's thermal policy and fan-to-zone mapping
+   are private.
+
+## 2. Build system (no Xcode project, no SPM)
+
+`build.sh` calls `swiftc` directly, once per architecture, then `lipo`s the results into a
+Universal 2 `Fan Control.app`. It signs the bundle with hardened runtime and packages a DMG,
+or a ZIP if `hdiutil` fails.
+
+| Env var | Default | Notes |
+|---|---|---|
+| `SIGNING_IDENTITY` | upstream author's Developer ID | **Use `-` (ad hoc) locally**; the default identity isn't ours. |
+| `ARCHS` | `arm64 x86_64` | `arm64` builds faster. |
+| `MACOS_DEPLOYMENT_TARGET` | `13.0` | This is the API floor. |
+
+- Source lists: `HELPER_SOURCES` = `Core/SMC.swift Helper/main.swift`. `APP_SOURCES` globs
+  `Models/ ViewModels/ Views/` but **lists `Core/*` files explicitly**. A new `Core/` file must be
+  added to `build.sh` by hand.
+- The app is compiled with `-parse-as-library`. The helper isn't: it uses top-level code in `main.swift`.
+- Version `2.0` is hard-coded in `build.sh` (Info.plist and DMG name) and `Views/ContentView.swift`.
+- Bundle id `com.pair.FanControl`, which is also the UserDefaults domain.
+- Dev-only `tools/thermal-load/` builds a bounded CPU and Metal stress generator (`./build.sh` in
+  that folder). It's for tuning the control loop and never ships.
+
+## 3. Architecture
+
+```
+┌──────────────── Fan Control.app (user, hardened runtime) ────────────────┐
+│ App/FanControlApp.swift   WindowGroup + MenuBarExtra, owns FanViewModel  │
+│ ViewModels/FanViewModel   polling, rules engine, persistence, IPC (785 L)│
+│ Views/*                   SwiftUI + one Core Animation NSView            │
+└───────────────┬──────────────────────────────────────────────────────────┘
+                │ Process() spawn per call — every 1 s for `get`
+                ▼
+   Contents/MacOS/smc-helper   (setuid root after "Authorize": chown root:wheel; chmod u+s)
+     get                    → one JSON line on stdout (SystemStatusJSON)
+     set <fan> <0|1> [rpm]  → "SUCCESS:/ERROR:" text, exit 1 on error
+     reset                  → all fans auto (+ Ftst=0 on Apple Silicon)
+                │ IOConnectCallStructMethod(selector 2)
+                ▼
+            AppleSMC (IOKit user client)
+```
+
+| File | Role |
+|---|---|
+| `Core/SMC.swift` | Low-level SMC driver; **compiled into both binaries**. Reads/writes keys, decodes types, runs the Intel `FS!` and Apple Silicon `Ftst` sequences. Based on exelban/Stats. |
+| `Helper/main.swift` | CLI. Validates `fanId < FNum` and `speed > 0`. Picks temps: **CPU = max** valid of its key list, **GPU/battery = first** valid. **Redeclares `FanJSON`/`SystemStatusJSON`; keep it in sync with `Models/FanJSON.swift`.** |
+| `Models/FanJSON.swift` | `FanJSON`, `SystemStatusJSON`, `TriggerRule` (threshold or curve; tolerant `Decodable`). |
+| `Models/TempRecord.swift` | History sample: cpu, gpu, battery, and `fanTargetPercent` (highest across fans). |
+| `ViewModels/FanViewModel.swift` | Everything else: auth check and AppleScript authorize, 1 s `Timer` poll, sample validation, control pipeline (§4), history (30 s samples kept for 24 h, in UserDefaults), menu bar title, autostart (`SMAppService.mainApp`), activation policy. |
+| `Views/ContentView.swift` | Layout: history chart → auth card → fan rows → rules → app settings. Compact layout below 900 pt height. Holds `WindowAccessor` and `MainWindowDelegate`; closing the window hides it. |
+| `Views/FanControlRow.swift` | One fan: spinning indicator, RPM, Auto/Manual picker, slider (50 RPM steps), presets. |
+| `Views/RulesEngineView.swift` | Rules list and the "Fan response" tuning sliders. |
+| `Views/TempHistoryChartView.swift` | Swift Charts multi-series history with rolling window, hover inspection, min/max strip. |
+| `Views/SpinningFanView.swift` | Core Animation fan (`CABasicAnimation` on `transform.rotation.z`), speed `2·ratio^0.55` rev/s, paused while the app is inactive. **Keep it Core Animation**: SwiftUI Canvas redraws were profiled as costly. |
+| `Views/TempMetricCard.swift` | Currently unused (its cards were replaced by the chart). |
+| `Core/Localization.swift` | `L10n.text` / `L10n.format` for runtime-built strings. |
+| `Localization/*.lproj` | en (dev), fr (verified), de/es/zh-Hans (unverified). |
+
+**Persisted UserDefaults keys:** `triggerRules`, `isRulesEngineEnabled`,
+`maximumCommandRiseRatePercentPerSecond`, `maximumCommandFallRatePercentPerSecond`,
+`coolingTemperatureHysteresis`, `minimumCommandChangePercent`, `coolingConfirmationSeconds`,
+`tempHistory`, `runInAccessoryMode`, `menuBarShows{FanSpeed,CPUTemp,GPUTemp,BatteryTemp}`,
+`temperatureHistoryDisplayWindow`, `show{CPU,GPU,Battery,FanTarget}History`.
+Renaming a key loses user data, so migrate it instead.
+
+## 4. Domain knowledge
+
+### SMC protocol
+- Kernel struct `SMCKeyData_t`. It must match the kernel's 80-byte layout, so don't reorder fields.
+  Selector `2` (`kernelIndex`). `data8` = `9` readKeyInfo, then `5` readBytes. Write is `6`.
+  `output.result != 0` means the SMC rejected the request.
+- Keys are 4-char codes (`FourCharCode(fromString:)` **preconditions length 4**, so fan ids ≥10
+  would crash). Payloads are at most 32 bytes.
+- **Reads work unprivileged. Writes need root**, which is why the setuid helper exists.
+
+| Type | Encoding |
+|---|---|
+| `ui8 ` `ui16` `ui32` | big-endian unsigned |
+| `flt ` | float32, **little-endian** (Apple Silicon fan and temp keys) |
+| `fpe2` | unsigned 14.2 fixed point, big-endian (Intel RPM) |
+| `sp78` etc. | signed fixed point; **the code decodes these as unsigned** (KNOWN_ISSUES) |
+| `{fds` | fan descriptor; name in bytes 4–15 |
+
+| Key | Meaning |
+|---|---|
+| `FNum` | fan count (0 on fanless Macs) |
+| `F{n}Ac` `F{n}Mn` `F{n}Mx` `F{n}Tg` | actual / min / max / target RPM |
+| `F{n}Md` (Intel, some AS) / `F{n}md` (AS, probed via `F0md`) | mode: 0 auto, 1 forced; **3 is seen on AS and treated as auto** |
+| `FS! ` | Intel forced-fan bitmask (bit n = fan n) |
+| `Ftst` | Apple Silicon "fan test" unlock. Setting it to 1 makes `thermalmonitord` yield fan control. Needed on M1–M4. Per code comments, M5+ accepts a direct mode write (unverified). |
+| CPU temps | `TC0P TC0D TC0F TC1C TCAD TCBD Tp09 Tp0T Tp01 Tp05 Tp0D Tp0C Tp0g Tp0h Te0S` (max of the valid ones) |
+| GPU temps | `TG0D TG0H TG0P Tg05 Tg0j Tg0g Tg01 Tg0c` (first valid) |
+| Battery temps | `TB0T TB1T TB2T Tw0P Ts0P Th0H` (first valid) |
+
+### Control sequences
+- **Intel, forced:** write `F{n}Md`=1 if the key exists, otherwise set the `FS!` bit. Then write
+  `F{n}Tg` (fpe2 or flt). **Auto:** the reverse.
+- **Apple Silicon, forced** (`unlockFanControl`): try a direct `mode=1` write. If that fails,
+  write `Ftst=1` (up to 100×50 ms), **sleep 3 s**, then retry the mode write up to 300×100 ms.
+  **Worst case is about 38 s inside a single helper call.** Then write `F{n}Tg` as flt.
+- **Apple Silicon, auto (per fan):** mode=0, target=0. **This leaves `Ftst` as it was.**
+  Only `reset` writes `Ftst=0` afterwards.
+- Every percentage is per fan: `rpm = Mn + pct × (Mx − Mn)`.
+
+### Rules → command pipeline (`FanViewModel.evaluateRules`, once per poll)
+1. **Sample validation** (`acceptTemperature`). Valid bounds: CPU/GPU 10–115 °C, battery 5–70 °C.
+   A sample that jumps more than 25 °C (battery: 8 °C) from the previous one is rejected and the
+   previous value is kept. **This can latch forever; see KNOWN_ISSUES P0-2.**
+2. **Cooling hysteresis** per sensor (default 5 °C): rises pass through at once; falls pass only
+   once they're at least the hysteresis below the held value.
+3. Every enabled rule is evaluated and the **highest demand wins**. Threshold rule: `T ≥ thr →
+   pct`. Curve rule: linear `minSpeed…maxSpeed` across `minTemp…maxTemp`, 0 below `minTemp`.
+4. **Deadband** (default 4%) plus a **cooling confirmation** (default 8 s): a lower target has to
+   persist before it's accepted.
+5. **Slew limiter**: rise 6 %/s, fall 3 %/s (adjustable 0.5–10).
+6. **Emergency bypass**: a demand ≥ 90% skips steps 4 and 5.
+7. Apply through `setAllToPercentage` when the command moves ≥ 0.1%. When demand reaches 0 and
+   the command ramps below 0.5%, call `resetAll()` to hand control back to macOS.
+
+## 5. Safety invariants (must always hold — PRs are reviewed against these)
+
+1. **Control returns to macOS** on: user reset, rules engine disabled or cleared, app quit,
+   app crash or kill, helper failure, sustained sensor loss, and sleep. *(Quit, crash, sleep, and
+   sensor loss are **not implemented yet**; see P0 in KNOWN_ISSUES.)*
+2. **Heat responses are never delayed.** Smoothing applies only to cooling or acoustics. A rise
+   must reach the controller within one poll.
+3. **Thermal control keeps running** whatever the UI is doing: hidden, occluded, menu open,
+   slider being dragged, App Nap. No main-run-loop default-mode-only timers for control.
+4. **One writer.** Fan writes are serialized and ordered. A stale `set` must never land after a
+   `reset`.
+5. **Every write result is checked and surfaced.** No silent failures, and the UI always shows
+   **who is in control**: macOS, Manual, or Rules.
+6. **The helper's stdout is a protocol channel.** Only JSON or the status line goes there;
+   diagnostics go to stderr. The app must not merge stderr into the JSON pipe.
+7. **The privileged surface stays minimal.** Validate every argument in the helper, add no new
+   privileged verbs without review, and never shell out from root code.
+8. **Fanless Macs and missing sensors degrade gracefully.** Show the state; never spin forever.
+
+## 6. Design direction ("beautiful")
+
+The current UI works but is ad hoc: dark mode is forced, there are ~12 raw font sizes, 7 accent
+hues with overlapping meanings (purple means GPU *and* rules), and low-contrast 8–10 pt gray text.
+Target a **native, calm, instrument-panel** look:
+
+- **Native first.** Follow the macOS HIG: system materials (`.regularMaterial`), semantic colors
+  (`.primary`/`.secondary`), support both Light and Dark, and use the system accent for interactive
+  controls.
+- **Design tokens in one place.** Proposed: `Views/Theme.swift` with spacing 4/8/12/16/24, radii
+  8/12/16, text styles (`.title2 .headline .body .callout .caption`) instead of point sizes, and
+  `.monospacedDigit()` on every live number so values don't jitter.
+- **Color carries meaning.** Use one consistent thermal scale (cool→hot) wherever temperature
+  appears, one color per sensor shared by chart, legend, and menu, and keep the accent for actions.
+- **Hierarchy:** (1) who controls the fans, and the state now; (2) per-fan control; (3) history;
+  (4) rules. Advanced tuning (rates, hysteresis, deadband) belongs in a `Settings` scene.
+- **Menu bar:** consider `.menuBarExtraStyle(.window)` for a rich popover with live mini gauges.
+- **Motion:** honor Reduce Motion (stop the spin and show RPM), keep transitions ≤ 0.3 s, and no
+  per-frame SwiftUI redraws.
+- **Accessibility:** VoiceOver labels and values for the fan indicator, chart, and sliders; full
+  keyboard navigation; text contrast ≥ 4.5:1.
+- Validate visual changes with screenshots from the user's Mac, in both appearances and in the
+  compact layout.
+
+## 7. Conventions
+
+- **Localization:** every new user-visible string goes into **all five** `Localizable.strings`
+  with the key unchanged, and placeholders kept in the same order. Mark non-verified translations
+  in the PR. SwiftUI literals localize automatically. Runtime strings go through `L10n`.
+- macOS 13 floor. Mark new UI state `@MainActor`. Keep blocking work (Process, IOKit) off the
+  main thread.
+- Pure logic (the control pipeline, sample validation, percentage↔RPM) should move into
+  Foundation-only types with no SwiftUI, AppKit, or IOKit imports, so it can be unit-tested
+  (and compiled on Linux).
+- No third-party dependencies without discussion.
+- Keep the docs honest: README, `docs/FORK_CHANGELOG.md`, and `docs/KNOWN_ISSUES.md` must match
+  the code.
+
+## 8. Hardware test checklist (for any control, SMC, or helper change)
+
+Run on a real Mac and report the model and chip. Use `tools/thermal-load` for repeatable load.
+1. Manual: set each fan, check that the actual RPM follows within its min/max. Then Reset → macOS
+   auto resumes, which you can see by RPM dropping to the idle curve.
+2. Rules: CPU load raises the command promptly, cooling ramps down gently, and the rules clear back
+   to Auto.
+3. Quit, force-quit, and `kill -9` while fans are forced → fans must return to auto *(currently
+   fail)*.
+4. Sleep and wake with rules active; hold the menu-bar menu open for 30 s under load; hide the
+   window for 5 min. Control must keep working.
+5. Linked fans on a two-fan Mac; any fanless Mac (MacBook Air) should show a graceful state.
+6. Intel Mac, if one is available (the `FS!` and fpe2 paths).
