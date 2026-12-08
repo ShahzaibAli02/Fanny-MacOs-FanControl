@@ -109,8 +109,11 @@ struct FanControlApp: App {
     
     private func openMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApplication.shared.windows.first {
-            window.makeKeyAndOrderFront(nil)
+        // `windows.first` can be the menu bar extra's own window (a glass panel that can't
+        // become key), so pick the titled main window instead.
+        let mainWindow = NSApplication.shared.windows.first {
+            $0.canBecomeMain && $0.styleMask.contains(.titled)
         }
+        mainWindow?.makeKeyAndOrderFront(nil)
     }
 }
