@@ -134,6 +134,12 @@ class FanViewModel: ObservableObject {
     private var deadbandedRuleTargetPercent: Double? = nil
     private var lastRuleEvaluationDate: Date? = nil
     private var heldControlTemperatures: [TriggerRule.SensorType: Double] = [:]
+    /// On/off state of threshold rules; releases only at threshold − hysteresis (P1-16).
+    private var thresholdLatch = ThresholdLatch()
+    /// Fan writes run one at a time; only the latest pending command per fan is kept, and a
+    /// reset drops pending sets (CLAUDE.md invariant 4). Accessed on the main thread only.
+    private var fanCommands = FanCommandCoalescer()
+    private let fanCommandQueue = DispatchQueue(label: "com.pair.FanControl.fan-commands", qos: .userInitiated)
     private var pendingCoolingTargetPercent: Double? = nil
     private var coolingConfirmationStartDate: Date? = nil
 
@@ -144,6 +150,9 @@ class FanViewModel: ObservableObject {
     private var isAppActive = true
     private var isStatusUpdateInProgress = false
     
+    private static let syncedFolderAuthorizationMessage =
+        "Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service."
+
     var helperPath: String {
         let bundleHelper = Bundle.main.bundlePath + "/Contents/MacOS/smc-helper"
         if FileManager.default.fileExists(atPath: bundleHelper) {
@@ -190,7 +199,16 @@ class FanViewModel: ObservableObject {
             self.errorMessage = L10n.text("Helper tool ‘smc-helper’ not found. Please verify project compilation.")
             return
         }
-        
+
+        // Folders synced by iCloud Drive (such as Desktop and Documents) refuse ownership
+        // changes even for root, so `chown root:wheel` would fail after the password prompt.
+        // Say so before asking for the password.
+        let helperURL = URL(fileURLWithPath: path)
+        if (try? helperURL.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true {
+            self.errorMessage = L10n.text(Self.syncedFolderAuthorizationMessage)
+            return
+        }
+
         // The path is embedded as an escaped AppleScript string and quoted for the
         // shell with `quoted form of`, so quotes or `$(...)` in the bundle path
         // cannot inject commands into this root shell. Only the setuid bit is
@@ -217,6 +235,9 @@ class FanViewModel: ObservableObject {
                     let desc = err[NSAppleScript.errorMessage] as? String ?? L10n.text("Authorization rejected or failed.")
                     if desc.contains("Read-only file system") {
                         self.errorMessage = L10n.text("Move Fan Control to Applications before authorizing. The helper tool can’t be configured on a read-only disk image.")
+                    } else if desc.contains("chown") && desc.contains("Operation not permitted") {
+                        // Other sync services (File Provider extensions) refuse it the same way.
+                        self.errorMessage = L10n.text(Self.syncedFolderAuthorizationMessage)
                     } else {
                         self.errorMessage = desc
                     }
@@ -259,49 +280,36 @@ class FanViewModel: ObservableObject {
         isStatusUpdateInProgress = true
         
         DispatchQueue.global(qos: .default).async {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: path)
-            task.arguments = ["get"]
-            
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            task.standardError = pipe
-            
-            do {
-                try task.run()
-                task.waitUntilExit()
-                
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let decoded = try? JSONDecoder().decode(SystemStatusJSON.self, from: data) {
-                    DispatchQueue.main.async {
-                        self.fans = decoded.fans
-                        self.cpuTemp = self.acceptTemperature(
-                            decoded.cpuTemp,
-                            previous: self.cpuTemp,
-                            sensor: .cpu
-                        )
-                        self.gpuTemp = self.acceptTemperature(
-                            decoded.gpuTemp,
-                            previous: self.gpuTemp,
-                            sensor: .gpu
-                        )
-                        self.batteryTemp = self.acceptTemperature(
-                            decoded.batteryTemp,
-                            previous: self.batteryTemp,
-                            sensor: .battery
-                        )
-                        self.isPollingActive = true
-                        self.evaluateRules()
-                        self.recordHistoryIfNeeded()
-                        self.isStatusUpdateInProgress = false
-                    }
-                } else {
-                    DispatchQueue.main.async {
-                        self.isStatusUpdateInProgress = false
-                    }
+            // stdout carries only the JSON line; the helper's diagnostics go to the app's
+            // stderr. The time limit keeps a hung helper from stopping polling (P0-5).
+            let result = HelperProcess.run(executable: path, arguments: ["get"], timeout: HelperProcess.statusTimeout)
+            if let failure = result.failureDescription {
+                FileHandle.standardError.write(Data("smc-helper get \(failure)\n".utf8))
+            }
+            if result.succeeded, let decoded = try? JSONDecoder().decode(SystemStatusJSON.self, from: result.stdout) {
+                DispatchQueue.main.async {
+                    self.fans = decoded.fans
+                    self.cpuTemp = self.acceptTemperature(
+                        decoded.cpuTemp,
+                        previous: self.cpuTemp,
+                        sensor: .cpu
+                    )
+                    self.gpuTemp = self.acceptTemperature(
+                        decoded.gpuTemp,
+                        previous: self.gpuTemp,
+                        sensor: .gpu
+                    )
+                    self.batteryTemp = self.acceptTemperature(
+                        decoded.batteryTemp,
+                        previous: self.batteryTemp,
+                        sensor: .battery
+                    )
+                    self.isPollingActive = true
+                    self.evaluateRules()
+                    self.recordHistoryIfNeeded()
+                    self.isStatusUpdateInProgress = false
                 }
-            } catch {
-                print("Status fetch failed: \(error)")
+            } else {
                 DispatchQueue.main.async {
                     self.isStatusUpdateInProgress = false
                 }
@@ -310,27 +318,40 @@ class FanViewModel: ObservableObject {
     }
     
     func setFanMode(fanId: Int, mode: Int, speed: Int? = nil) {
+        submitFanCommand(.set(fan: fanId, mode: mode, rpm: speed))
+    }
+
+    /// Queues a fan write. Call on the main thread.
+    private func submitFanCommand(_ command: FanCommand) {
+        guard FileManager.default.fileExists(atPath: helperPath) else { return }
+        if fanCommands.submit(command) {
+            runNextFanCommand()
+        }
+    }
+
+    /// Runs queued fan writes one at a time on a serial queue.
+    ///
+    /// It deliberately does **not** refresh status when the queue empties: a refresh runs
+    /// `evaluateRules`, which during a ramp computes a fresh sub-percent step and queues
+    /// another write, so writes fed back into themselves as fast as the helper could run
+    /// (387 per minute were measured). The one-second poll shows the result instead, so a
+    /// rule ramp writes each fan at most once per poll.
+    private func runNextFanCommand() {
+        guard let command = fanCommands.next() else { return }
         let path = helperPath
-        guard FileManager.default.fileExists(atPath: path) else { return }
-        
-        DispatchQueue.global(qos: .userInitiated).async {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: path)
-            
-            var args = ["set", "\(fanId)", "\(mode)"]
-            if mode == 1, let spd = speed {
-                args.append("\(spd)")
+        fanCommandQueue.async {
+            // A hung helper is killed after its time limit, so it can't hold up the commands
+            // queued behind it, above all a reset (P0-5). Failures are logged here; showing
+            // them in the UI is P1-1.
+            let timeout = command == .reset ? HelperProcess.resetTimeout : HelperProcess.setTimeout
+            let result = HelperProcess.run(executable: path, arguments: command.helperArguments, timeout: timeout)
+            if let failure = result.failureDescription {
+                let status = String(decoding: result.stdout, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                FileHandle.standardError.write(Data("smc-helper \(command.helperArguments.joined(separator: " ")) \(failure) \(status)\n".utf8))
             }
-            task.arguments = args
-            
-            do {
-                try task.run()
-                task.waitUntilExit()
-                DispatchQueue.main.async {
-                    self.updateStatus()
-                }
-            } catch {
-                print("Set fan failed: \(error)")
+            DispatchQueue.main.async {
+                self.runNextFanCommand()
             }
         }
     }
@@ -350,11 +371,20 @@ class FanViewModel: ObservableObject {
     }
     
     func changeFanSpeed(fanId: Int, speed: Int) {
-        if linkedFans {
+        if linkedFans, let source = fans.first(where: { $0.id == fanId }) {
             for fan in fans {
-                // Ensure we don't exceed the bounds of each specific fan
-                let boundedSpeed = min(max(speed, fan.minSpeed), fan.maxSpeed)
-                setFanMode(fanId: fan.id, mode: 1, speed: boundedSpeed)
+                // Linked fans follow the same percentage of their own range, so a fan with a
+                // wider range isn't capped at the other fan's maximum (P1-3).
+                let linkedSpeed = fan.id == fanId
+                    ? speed
+                    : FanMath.rpm(
+                        matching: speed,
+                        sourceMinimum: source.minSpeed,
+                        sourceMaximum: source.maxSpeed,
+                        targetMinimum: fan.minSpeed,
+                        targetMaximum: fan.maxSpeed
+                    )
+                setFanMode(fanId: fan.id, mode: 1, speed: linkedSpeed)
             }
         } else {
             setFanMode(fanId: fanId, mode: 1, speed: speed)
@@ -362,24 +392,7 @@ class FanViewModel: ObservableObject {
     }
     
     func resetAll() {
-        let path = helperPath
-        guard FileManager.default.fileExists(atPath: path) else { return }
-        
-        DispatchQueue.global(qos: .userInitiated).async {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: path)
-            task.arguments = ["reset"]
-            
-            do {
-                try task.run()
-                task.waitUntilExit()
-                DispatchQueue.main.async {
-                    self.updateStatus()
-                }
-            } catch {
-                print("Reset failed: \(error)")
-            }
-        }
+        submitFanCommand(.reset)
     }
     
     func setAllToPercentage(_ pct: Double) {
@@ -387,9 +400,8 @@ class FanViewModel: ObservableObject {
         guard FileManager.default.fileExists(atPath: path) else { return }
         
         for fan in fans {
-            let range = Double(fan.maxSpeed - fan.minSpeed)
-            let targetSpeed = Double(fan.minSpeed) + range * pct
-            setFanMode(fanId: fan.id, mode: 1, speed: Int(targetSpeed))
+            let targetSpeed = FanMath.rpm(forPercent: pct * 100, minimum: fan.minSpeed, maximum: fan.maxSpeed)
+            setFanMode(fanId: fan.id, mode: 1, speed: targetSpeed)
         }
     }
     
@@ -440,6 +452,7 @@ class FanViewModel: ObservableObject {
         deadbandedRuleTargetPercent = nil
         lastRuleEvaluationDate = nil
         heldControlTemperatures.removeAll()
+        thresholdLatch.reset()
         clearCoolingConfirmation()
     }
 
@@ -569,13 +582,21 @@ class FanViewModel: ObservableObject {
         guard isRulesEngineEnabled else { return }
         
         var maxTargetPercent: Double? = nil
-        
+        thresholdLatch.retain(only: Set(rules.filter { $0.isEnabled && $0.ruleType == .threshold }.map(\.id)))
+
         for rule in rules where rule.isEnabled {
             guard let measuredTemp = getTempFor(sensor: rule.sensor) else { continue }
             let currentTemp = temperatureForFanControl(measuredTemp, sensor: rule.sensor)
             
             if rule.ruleType == .threshold {
-                if currentTemp >= rule.thresholdTemp {
+                // The latch applies the hysteresis around the rule's own threshold, using the
+                // measured temperature so a rise is never delayed.
+                if thresholdLatch.isActive(
+                    ruleID: rule.id,
+                    temperature: measuredTemp,
+                    threshold: rule.thresholdTemp,
+                    hysteresis: coolingTemperatureHysteresis
+                ) {
                     if maxTargetPercent == nil || rule.targetSpeedPercent > maxTargetPercent! {
                         maxTargetPercent = rule.targetSpeedPercent
                     }

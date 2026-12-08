@@ -41,6 +41,7 @@
 "Min" = "Min.";
 "Min. target change" = "Variation min. de consigne";
 "Move Fan Control to Applications before authorizing. The helper tool can’t be configured on a read-only disk image." = "Placez Fan Control dans Applications avant l’autorisation. L’outil auxiliaire ne peut pas être configuré sur une image disque en lecture seule.";
+"Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service." = "Placez Fan Control dans Applications avant l’autorisation. L’outil auxiliaire ne peut pas être configuré dans un dossier synchronisé par iCloud Drive ou un autre service cloud.";
 "No temperature data recorded in this time range yet." = "Aucune donnée de température dans cette période pour le moment.";
 "Now" = "Maintenant";
 "Open Fan Control Center..." = "Ouvrir le centre de contrôle…";
@@ -76,3 +77,4 @@
 "%@ %.0f°" = "%@ %.0f°";
 "%@ --°" = "%@ --°";
 "BAT" = "BAT";
+"Run in accessory mode" = "Exécuter en mode accessoire";

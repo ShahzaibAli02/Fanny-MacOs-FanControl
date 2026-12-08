@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: swift test
+        run: swift test
+
+  build:
+    name: Build app (arm64, ad hoc)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Localization consistency
+        run: python3 scripts/check_localization.py
+      - name: build.sh
+        env:
+          ARCHS: arm64
+          SIGNING_IDENTITY: "-"
+        run: ./build.sh
+      - name: Verify code signature
+        run: codesign --verify --deep --strict --verbose=2 "Fan Control.app"
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: fan-control-${{ github.sha }}
+          path: |
+            Fan Control.dmg
+            Fan Control.zip
+          if-no-files-found: ignore
+          retention-days: 7

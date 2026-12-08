@@ -155,6 +155,12 @@ extension Float {
     }
 }
 
+/// Writes an SMC diagnostic to stderr. The helper's stdout is a protocol channel
+/// (one JSON line or a SUCCESS/ERROR status line), so diagnostics must never go there.
+private func smcLog(_ message: String) {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+}
+
 public class SMC {
     public static let shared = SMC()
     private var conn: io_connect_t = 0
@@ -166,23 +172,23 @@ public class SMC {
         let device: io_object_t
 
         let matchingDictionary: CFMutableDictionary = IOServiceMatching("AppleSMC")
-        result = IOServiceGetMatchingServices(kIOMasterPortDefault, matchingDictionary, &iterator)
+        result = IOServiceGetMatchingServices(kIOMainPortDefault, matchingDictionary, &iterator)
         if result != kIOReturnSuccess {
-            print("Error IOServiceGetMatchingServices(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error IOServiceGetMatchingServices(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return
         }
 
         device = IOIteratorNext(iterator)
         IOObjectRelease(iterator)
         if device == 0 {
-            print("Error: No AppleSMC device found.")
+            smcLog("Error: No AppleSMC device found.")
             return
         }
 
         result = IOServiceOpen(device, mach_task_self_, 0, &conn)
         IOObjectRelease(device)
         if result != kIOReturnSuccess {
-            print("Error IOServiceOpen(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error IOServiceOpen(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return
         }
     }
@@ -190,7 +196,7 @@ public class SMC {
     deinit {
         let result = self.close()
         if result != kIOReturnSuccess && conn != 0 {
-            print("error close smc connection: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("error close smc connection: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
         }
     }
 
@@ -339,7 +345,7 @@ public class SMC {
                 var modeVal = SMCVal_t(modeKey)
                 let readResult = read(&modeVal)
                 guard readResult == kIOReturnSuccess else {
-                    print(smcError("read", key: modeKey, result: readResult))
+                    smcLog(smcError("read", key: modeKey, result: readResult))
                     return false
                 }
                 if modeVal.bytes[0] != 0 {
@@ -351,7 +357,7 @@ public class SMC {
             var targetValue = SMCVal_t(targetKey)
             let result = read(&targetValue)
             guard result == kIOReturnSuccess else {
-                print(smcError("read", key: targetKey, result: result))
+                smcLog(smcError("read", key: targetKey, result: result))
                 return false
             }
 
@@ -371,7 +377,7 @@ public class SMC {
 
             result = read(&value)
             if result != kIOReturnSuccess {
-                print("Error read fan mode: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+                smcLog("Error read fan mode: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
                 return false
             }
 
@@ -384,7 +390,7 @@ public class SMC {
 
             result = write(value)
             if result != kIOReturnSuccess {
-                print("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+                smcLog("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
                 return false
             }
         }
@@ -419,7 +425,7 @@ public class SMC {
 
         result = read(&value)
         if result != kIOReturnSuccess {
-            print("Error read fan mode: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error read fan mode: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
 
@@ -432,7 +438,7 @@ public class SMC {
 
         result = write(value)
         if result != kIOReturnSuccess {
-            print("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
         return true
@@ -448,7 +454,7 @@ public class SMC {
         var modeVal = SMCVal_t(fanModeKey(id))
         let modeResult = read(&modeVal)
         guard modeResult == kIOReturnSuccess else {
-            print("Error read fan mode: " + (String(cString: mach_error_string(modeResult), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error read fan mode: " + (String(cString: mach_error_string(modeResult), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
         if modeVal.bytes[0] != 1 {
@@ -461,7 +467,7 @@ public class SMC {
 
         result = read(&value)
         if result != kIOReturnSuccess {
-            print("Error read fan value: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error read fan value: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
 
@@ -483,7 +489,7 @@ public class SMC {
         #else
         result = write(value)
         if result != kIOReturnSuccess {
-            print("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
         return true
@@ -510,7 +516,7 @@ public class SMC {
                 usleep(delayMicros)
             }
         }
-        print(smcError("write", key: value.key, result: lastResult))
+        smcLog(smcError("write", key: value.key, result: lastResult))
         return false
     }
 
@@ -520,7 +526,7 @@ public class SMC {
         var modeVal = SMCVal_t(modeKey)
         let modeRead = read(&modeVal)
         guard modeRead == kIOReturnSuccess else {
-            print(smcError("read", key: modeKey, result: modeRead))
+            smcLog(smcError("read", key: modeKey, result: modeRead))
             return false
         }
         modeVal.bytes[0] = 1
@@ -555,7 +561,7 @@ public class SMC {
         var modeVal = SMCVal_t(modeKey)
         let result = read(&modeVal)
         guard result == kIOReturnSuccess else {
-            print(smcError("read", key: modeKey, result: result))
+            smcLog(smcError("read", key: modeKey, result: result))
             return false
         }
         modeVal.bytes[0] = 1
@@ -577,7 +583,7 @@ public class SMC {
             if ftstVal.bytes[0] != 1 {
                 ftstVal.bytes[0] = 1
                 if !writeWithRetry(ftstVal, maxAttempts: 100) {
-                    print("Failed to unlock Ftst for reset")
+                    smcLog("Failed to unlock Ftst for reset")
                 } else {
                     // Wait briefly for thermalmonitord to yield control
                     usleep(1_000_000)

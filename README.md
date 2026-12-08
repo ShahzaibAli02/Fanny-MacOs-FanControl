@@ -47,7 +47,7 @@ The codebase is organized into clean, single-responsibility files conforming to 
 
 ## Prerequisites
 
-- **Operating System**: macOS 13.0 Ventura or newer.
+- **Operating System**: macOS 14.0 Sonoma or newer.
 - **Build Tools**: Swift compiler (installed via Xcode or Xcode Command Line Tools).
 
 ---
@@ -66,7 +66,7 @@ chmod +x build.sh
 
 This compiles `smc-helper` and `FanControl`, drafts the app metadata (`Info.plist`), and processes the visual assets to output a standard application bundle: **`Fan Control.app`**. It normally also creates **`Fan Control.dmg`**. If the local macOS environment cannot create a disk image, it creates **`Fan Control.zip`** instead; unzip it and move the app to Applications.
 
-By default, the build script pins the app and helper binaries to macOS 13.0 and creates a Universal 2 bundle for both Intel and Apple Silicon Macs. You can override those defaults when needed:
+By default, the build script pins the app and helper binaries to macOS 14.0 and creates a Universal 2 bundle for both Intel and Apple Silicon Macs. You can override those defaults when needed:
 
 ```bash
 MACOS_DEPLOYMENT_TARGET=14.0 ARCHS="arm64" ./build.sh

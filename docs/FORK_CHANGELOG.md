@@ -327,11 +327,46 @@ signing as a first-class release concern.
 - Core Animation replaced the observed continuous SwiftUI drawing cost; manual
   interactive testing reported substantially lower idle/visible CPU use.
 
-The build script now falls back automatically to `Fan Control.zip` if `hdiutil`
-cannot create the optional DMG because no device service is available. The ZIP
+The build script now falls back automatically to `Fan Control.zip` if the
+optional DMG cannot be created because no device service is available. The ZIP
 contains the same built and signed `.app` bundle and can be unzipped then moved
 to Applications. A successful DMG continues to be the preferred drag-and-drop
 installer.
+
+The bundle is assembled and signed in a temporary folder outside the source
+tree and moved into place afterwards. A checkout in an iCloud-synced folder such
+as `~/Documents` keeps receiving Finder-info and file-provider attributes, which
+made `codesign` fail with "resource fork, Finder information, or similar
+detritus not allowed". The DMG is built with `diskutil image create` where it
+exists, because `hdiutil create` is deprecated on current macOS, and with
+`hdiutil` on older build hosts.
+
+The helper's stdout carries only its JSON or status line: `SMC` diagnostics now
+go to stderr, and the app no longer merges the helper's stderr into the JSON it
+decodes (formerly KNOWN_ISSUES P1-7).
+
+Fixes from hardware testing on an M1 Pro MacBook Pro (macOS 27.2.1):
+
+- **Threshold rules no longer hunt** (formerly P1-16). With "CPU ≥ 50 °C → 80%" and
+  the CPU idling at 46–51 °C, the rule switched on and off every 15–30 s and the
+  fans cycled between about 58% and 80%. Each threshold rule now latches: on at
+  the threshold, off only at threshold − hysteresis (`Core/Control/ThresholdLatch.swift`).
+- **Linked fans follow the same percentage** of each fan's own range (formerly
+  P1-3). Fan 1 (1200–6241 RPM) was capped at fan 0's 5779 RPM maximum.
+- **Fan writes are serialized and coalesced** (formerly P0-4) by
+  `Core/Control/FanCommandCoalescer.swift`: one helper call at a time, only the
+  latest command per fan, and a reset drops pending sets so a stale set can't
+  land after it. Writes no longer trigger a status refresh: each refresh re-ran
+  the rules, which during a ramp queued another sub-percent step, so writes fed
+  back into themselves (up to 387 helper calls per minute were measured). Rules
+  now run once per one-second poll, so a ramp writes each fan at most once per
+  second and a steady command writes nothing.
+- **Helper calls have a time limit** (part of P0-5), in `Core/Control/HelperProcess.swift`:
+  `get` 3 s, `set` 45 s (the Apple Silicon unlock can take about 38 s), `reset` 30 s.
+  A helper that overruns gets SIGTERM, then SIGKILL after 1 s. Without the limit, a hung
+  `get` stopped polling for good, and with writes now serialized a hung `set` would also
+  have held up the reset queued behind it. Failed or timed-out writes are logged to stderr;
+  showing them in the UI is still P1-1.
 
 ## Known limitations and proposed follow-up
 
@@ -343,11 +378,7 @@ installer.
    tested across ambient temperatures and workloads.
 3. **No fan fault diagnosis.** The app reads actual RPM but does not yet expose
    a sustained target-versus-actual fault alarm.
-4. **Linked manual slider semantics need review.** The global percentage path is
-   correctly per-fan, but the `linkedFans` path currently applies the initiating
-   slider's raw RPM to each fan and clamps it. A future change should project the
-   initiating fan's percentage into every other fan's own min/max range.
-5. **No native policy logger yet.** The history graph is useful, but an exportable
+4. **No native policy logger yet.** The history graph is useful, but an exportable
    CSV trace of CPU/GPU temperatures, each fan's actual/target RPM, rule demand,
    and final filtered command would make native-vs-custom comparison easier.
 

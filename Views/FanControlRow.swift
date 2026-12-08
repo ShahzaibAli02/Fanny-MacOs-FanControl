@@ -110,7 +110,7 @@ struct FanControlRow: View {
         )
         .frame(maxWidth: .infinity, alignment: .leading)
         // Keep slider synchronized with system status updates if user is not actively dragging it
-        .onChange(of: fan.targetSpeed) { newTarget in
+        .onChange(of: fan.targetSpeed) { _, newTarget in
             if !isEditingSlider {
                 sliderVal = Double(newTarget)
             }

@@ -6,6 +6,8 @@ Fork of `ShahzaibAli02/Fanny-MacOs-FanControl` (MIT). Origin: `jptorres26/MacOs-
 
 The open defect and risk register is **`docs/KNOWN_ISSUES.md`**. Read it before changing
 control, SMC, or helper code. Update it in the same commit that fixes or finds an issue.
+The phased work plan is **`docs/ROADMAP.md`**: follow its standing procedure and keep its
+phase status current.
 
 ---
 
@@ -15,11 +17,14 @@ control, SMC, or helper code. Update it in the same commit that fixes or finds a
    to heat, is worse than no app. Every change must keep the invariants in §5.
 2. **You cannot build or run this here.** The cloud container is Linux with no Swift toolchain,
    no macOS SDK, and no SMC. So:
-   - Write code against **macOS 13 APIs**: no `@Observable`; use `onChange(of:) { newValue in }`
-     (the one-argument form) and `ObservableObject`/`@Published`. Check API availability yourself.
-   - Never claim a change "works". Say what you checked by reading the code, and give the user
-     the exact commands for their Mac: `ARCHS=arm64 SIGNING_IDENTITY=- ./build.sh` and then
-     `open "Fan Control.app"`.
+   - Write code against **macOS 14 APIs** (the floor since Amendment A). `@Observable`,
+     the two-parameter `onChange(of:) { old, new in }`, `ContentUnavailableView`,
+     `chartXSelection`, and `.contentTransition(.numericText())` are all allowed. Anything newer
+     (e.g. macOS 26 `glassEffect`) needs `if #available`. Check API availability yourself.
+   - Never claim a change "works". Say what you checked by reading the code. Verification
+     happens in CI (`.github/workflows/ci.yml`: `swift test` + `build.sh` on `macos-15`) and on
+     the user's Mac when it's attached through Remote Control (Bash with `_host`):
+     `swift test`, `ARCHS=arm64 ./build.sh`, `open "Fan Control.app"`.
    - For a typecheck-only pass on a Mac:
      `swiftc -typecheck -parse-as-library Core/SMC.swift Core/Localization.swift Models/*.swift ViewModels/*.swift Views/*.swift App/FanControlApp.swift`
 3. **SMC behaviour is model-specific and largely undocumented.** Don't describe a guess as fact.
@@ -30,20 +35,28 @@ control, SMC, or helper code. Update it in the same commit that fixes or finds a
 ## 2. Build system (no Xcode project, no SPM)
 
 `build.sh` calls `swiftc` directly, once per architecture, then `lipo`s the results into a
-Universal 2 `Fan Control.app`. It signs the bundle with hardened runtime and packages a DMG,
-or a ZIP if `hdiutil` fails.
+Universal 2 `Fan Control.app`. It assembles and signs the bundle with hardened runtime in a
+temporary folder outside the source tree (an iCloud-synced checkout otherwise adds attributes
+that make `codesign` fail), packages a DMG with `diskutil image create` (or `hdiutil` on older
+macOS), falls back to a ZIP if both fail, and finally moves the signed `Fan Control.app` next
+to the sources.
 
 | Env var | Default | Notes |
 |---|---|---|
-| `SIGNING_IDENTITY` | upstream author's Developer ID | **Use `-` (ad hoc) locally**; the default identity isn't ours. |
+| `SIGNING_IDENTITY` | `-` (ad hoc) | Pass a Developer ID identity for distribution. The DMG is only signed with a real identity. |
 | `ARCHS` | `arm64 x86_64` | `arm64` builds faster. |
-| `MACOS_DEPLOYMENT_TARGET` | `13.0` | This is the API floor. |
+| `MACOS_DEPLOYMENT_TARGET` | `14.0` | This is the API floor (also `Package.swift`, README). |
 
 - Source lists: `HELPER_SOURCES` = `Core/SMC.swift Helper/main.swift`. `APP_SOURCES` globs
   `Models/ ViewModels/ Views/` but **lists `Core/*` files explicitly**. A new `Core/` file must be
   added to `build.sh` by hand.
 - The app is compiled with `-parse-as-library`. The helper isn't: it uses top-level code in `main.swift`.
-- Version `2.0` is hard-coded in `build.sh` (Info.plist and DMG name) and `Views/ContentView.swift`.
+- The version lives only in **`VERSION`**. `build.sh` writes it into Info.plist and the DMG name;
+  the UI reads `CFBundleShortVersionString`.
+- **Tests:** `Package.swift` exists *only* to unit-test the Foundation-only code in `Core/Control/`
+  (`swift test`, tests in `Tests/FanCoreTests/`). `build.sh` compiles `Core/Control/*.swift` into
+  the app directly. Code in `Core/Control/` must import nothing but Foundation.
+- **Localization check:** `python3 scripts/check_localization.py` (also run in CI).
 - Bundle id `com.pair.FanControl`, which is also the UserDefaults domain.
 - Dev-only `tools/thermal-load/` builds a bounded CPU and Metal stress generator (`./build.sh` in
   that folder). It's for tuning the control loop and never ships.
@@ -53,7 +66,7 @@ or a ZIP if `hdiutil` fails.
 ```
 ┌──────────────── Fan Control.app (user, hardened runtime) ────────────────┐
 │ App/FanControlApp.swift   WindowGroup + MenuBarExtra, owns FanViewModel  │
-│ ViewModels/FanViewModel   polling, rules engine, persistence, IPC (785 L)│
+│ ViewModels/FanViewModel   polling, rules engine, persistence, IPC        │
 │ Views/*                   SwiftUI + one Core Animation NSView            │
 └───────────────┬──────────────────────────────────────────────────────────┘
                 │ Process() spawn per call — every 1 s for `get`
@@ -80,8 +93,18 @@ or a ZIP if `hdiutil` fails.
 | `Views/TempHistoryChartView.swift` | Swift Charts multi-series history with rolling window, hover inspection, min/max strip. |
 | `Views/SpinningFanView.swift` | Core Animation fan (`CABasicAnimation` on `transform.rotation.z`), speed `2·ratio^0.55` rev/s, paused while the app is inactive. **Keep it Core Animation**: SwiftUI Canvas redraws were profiled as costly. |
 | `Views/TempMetricCard.swift` | Currently unused (its cards were replaced by the chart). |
+| `Core/Control/FanMath.swift` | Pure percent ↔ RPM conversion, including the linked-fan mapping (unit-tested). |
+| `Core/Control/ThresholdLatch.swift` | On/off state of threshold rules with hysteresis around the threshold (unit-tested). |
+| `Core/Control/FanCommandCoalescer.swift` | Serial fan-write queue state: latest command per fan, `reset` drops pending sets (unit-tested). |
+| `Core/Control/HelperProcess.swift` | Runs `smc-helper` with a time limit (`get` 3 s, `set` 45 s, `reset` 30 s; SIGTERM then SIGKILL), stdout and stderr kept apart (unit-tested). |
 | `Core/Localization.swift` | `L10n.text` / `L10n.format` for runtime-built strings. |
 | `Localization/*.lproj` | en (dev), fr (verified), de/es/zh-Hans (unverified). |
+
+**Security posture today:** the app and helper are signed with hardened runtime only. The app is
+**not App-Sandboxed** (there's no entitlements file), and nothing runs in the kernel: there's no
+kext, only the existing AppleSMC IOKit user client. The App Sandbox can't be enabled with the setuid
+helper design; it arrives with the Phase 3 daemon (see `docs/ROADMAP.md` Amendment A.3,
+KNOWN_ISSUES P2-10).
 
 **Persisted UserDefaults keys:** `triggerRules`, `isRulesEngineEnabled`,
 `maximumCommandRiseRatePercentPerSecond`, `maximumCommandFallRatePercentPerSecond`,
@@ -133,16 +156,25 @@ Renaming a key loses user data, so migrate it instead.
 1. **Sample validation** (`acceptTemperature`). Valid bounds: CPU/GPU 10–115 °C, battery 5–70 °C.
    A sample that jumps more than 25 °C (battery: 8 °C) from the previous one is rejected and the
    previous value is kept. **This can latch forever; see KNOWN_ISSUES P0-2.**
-2. **Cooling hysteresis** per sensor (default 5 °C): rises pass through at once; falls pass only
-   once they're at least the hysteresis below the held value.
-3. Every enabled rule is evaluated and the **highest demand wins**. Threshold rule: `T ≥ thr →
-   pct`. Curve rule: linear `minSpeed…maxSpeed` across `minTemp…maxTemp`, 0 below `minTemp`.
+2. **Cooling hysteresis** (default 5 °C). Curve rules use a per-sensor held temperature: rises
+   pass through at once; falls pass only once they're at least the hysteresis below the held
+   value. Threshold rules use `ThresholdLatch` on the measured temperature: on at `T ≥ thr`, off
+   only at `T ≤ thr − hysteresis`, so a sensor idling near the threshold doesn't toggle the rule.
+3. Every enabled rule is evaluated and the **highest demand wins**. Threshold rule: latched →
+   `pct`. Curve rule: linear `minSpeed…maxSpeed` across `minTemp…maxTemp`, 0 below `minTemp`.
 4. **Deadband** (default 4%) plus a **cooling confirmation** (default 8 s): a lower target has to
    persist before it's accepted.
 5. **Slew limiter**: rise 6 %/s, fall 3 %/s (adjustable 0.5–10).
 6. **Emergency bypass**: a demand ≥ 90% skips steps 4 and 5.
 7. Apply through `setAllToPercentage` when the command moves ≥ 0.1%. When demand reaches 0 and
    the command ramps below 0.5%, call `resetAll()` to hand control back to macOS.
+8. Every fan write (`setFanMode`, `resetAll`) goes through `FanCommandCoalescer`: one helper call
+   at a time on a serial queue, only the latest pending command per fan, a `reset` drops pending
+   sets. Writes never trigger a status refresh themselves: a refresh re-runs `evaluateRules`,
+   which during a ramp queues another sub-percent step, so they fed back into each other
+   (387 writes/min were measured). Rules are evaluated once per one-second poll.
+9. Every helper call goes through `HelperProcess.run` with a time limit, so a hung helper can't
+   stop polling or hold up a queued `reset`. Write failures are logged to stderr only (P1-1).
 
 ## 5. Safety invariants (must always hold — PRs are reviewed against these)
 
@@ -166,7 +198,9 @@ Renaming a key loses user data, so migrate it instead.
 ## 6. Design direction ("beautiful")
 
 The current UI works but is ad hoc: dark mode is forced, there are ~12 raw font sizes, 7 accent
-hues with overlapping meanings (purple means GPU *and* rules), and low-contrast 8–10 pt gray text.
+hues with overlapping meanings (purple means GPU *and* rules), and tiny text: 8–10 pt, shrunk to
+about 6 pt by `minimumScaleFactor`. (Gray-on-dark contrast is about 5.6:1, which passes; the problem
+is size.) The UI defect list is the "UI" section of `docs/KNOWN_ISSUES.md`.
 Target a **native, calm, instrument-panel** look:
 
 - **Native first.** Follow the macOS HIG: system materials (`.regularMaterial`), semantic colors
@@ -180,6 +214,10 @@ Target a **native, calm, instrument-panel** look:
 - **Hierarchy:** (1) who controls the fans, and the state now; (2) per-fan control; (3) history;
   (4) rules. Advanced tuning (rates, hysteresis, deadband) belongs in a `Settings` scene.
 - **Menu bar:** consider `.menuBarExtraStyle(.window)` for a rich popover with live mini gauges.
+- **Modern SwiftUI (macOS 14):** `.contentTransition(.numericText())`, `ContentUnavailableView`
+  for empty or unauthorized states, `chartXSelection`, a `Settings` scene with `SettingsLink`, and
+  restrained `.symbolEffect`. **Liquid Glass** (`.glassEffect()`) only behind
+  `if #available(macOS 26, *)`, falling back to `.regularMaterial`.
 - **Motion:** honor Reduce Motion (stop the spin and show RPM), keep transitions ≤ 0.3 s, and no
   per-frame SwiftUI redraws.
 - **Accessibility:** VoiceOver labels and values for the fan indicator, chart, and sliders; full
@@ -192,7 +230,7 @@ Target a **native, calm, instrument-panel** look:
 - **Localization:** every new user-visible string goes into **all five** `Localizable.strings`
   with the key unchanged, and placeholders kept in the same order. Mark non-verified translations
   in the PR. SwiftUI literals localize automatically. Runtime strings go through `L10n`.
-- macOS 13 floor. Mark new UI state `@MainActor`. Keep blocking work (Process, IOKit) off the
+- macOS 14 floor. Mark new UI state `@MainActor`. Keep blocking work (Process, IOKit) off the
   main thread.
 - Pure logic (the control pipeline, sample validation, percentage↔RPM) should move into
   Foundation-only types with no SwiftUI, AppKit, or IOKit imports, so it can be unit-tested
