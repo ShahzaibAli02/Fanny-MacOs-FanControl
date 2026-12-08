@@ -39,7 +39,9 @@ struct ContentView: View {
                 }
                 
                 Spacer()
-                
+
+                ControlStatusPill(viewModel: viewModel)
+
                 // Status Badge
                 if !viewModel.isAuthorized {
                     HStack(spacing: 6) {
@@ -65,6 +67,9 @@ struct ContentView: View {
             
             ScrollView {
                 VStack(spacing: compactLayout ? 14 : 20) {
+                    ControlBanners(viewModel: viewModel)
+                        .padding(.horizontal, horizontalPadding)
+
                     TempHistoryChartView(history: viewModel.tempHistory, compactLayout: compactLayout)
                         .padding(.horizontal, horizontalPadding)
                         .frame(maxWidth: .infinity)
@@ -134,7 +139,9 @@ struct ContentView: View {
                     }
 
                     // Fans List
-                    if viewModel.fans.isEmpty {
+                    if viewModel.fans.isEmpty && viewModel.isPollingActive {
+                        NoFansView()
+                    } else if viewModel.fans.isEmpty {
                         VStack(spacing: 16) {
                             ProgressView()
                             Text("Reading SMC registers...")
@@ -181,7 +188,7 @@ struct ContentView: View {
                     // reading order, while compact fan cards keep this section
                     // discoverable on lower notebook displays.
                     if viewModel.isAuthorized && !viewModel.fans.isEmpty {
-                        RulesEngineView(viewModel: viewModel)
+                        RulesEngineView(viewModel: viewModel, horizontalPadding: horizontalPadding)
                     }
 
                     // Secondary application-wide controls follow both the manual
@@ -204,6 +211,13 @@ struct ContentView: View {
                                 }
 
                                 Spacer()
+                            }
+
+                            if let autoStartError = viewModel.autoStartError {
+                                Text(autoStartError)
+                                    .font(.callout)
+                                    .foregroundColor(.orange)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
 
                             HStack {

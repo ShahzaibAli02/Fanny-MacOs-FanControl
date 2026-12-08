@@ -13,8 +13,15 @@ struct FanControlRow: View {
         self.fan = fan
         self.viewModel = viewModel
         self.compactLayout = compactLayout
-        // Initial setup of state
-        _sliderVal = State(initialValue: Double(fan.targetSpeed))
+        _sliderVal = State(initialValue: Double(FanViewModel.manualStartSpeed(for: fan)))
+    }
+
+    /// Mode 3 (seen on Apple Silicon) is automatic too, so only a forced mode shows Manual (P1-10).
+    private var isManual: Bool { !FanMath.isAutomaticMode(fan.mode) }
+
+    /// A safe slider range even if the SMC reports an inverted one.
+    private var sliderRange: ClosedRange<Double> {
+        Double(fan.minSpeed)...Double(max(fan.maxSpeed, fan.minSpeed))
     }
     
     var body: some View {
@@ -47,7 +54,7 @@ struct FanControlRow: View {
                     Spacer(minLength: 12)
 
                     Picker("", selection: Binding(
-                        get: { fan.mode },
+                        get: { isManual ? 1 : 0 },
                         set: { newMode in
                             viewModel.changeFanMode(fanId: fan.id, mode: newMode)
                         }
@@ -57,9 +64,11 @@ struct FanControlRow: View {
                     }
                     .pickerStyle(SegmentedPickerStyle())
                     .frame(width: compactLayout ? 128 : 150)
+                    // Writes need the authorized helper (UI-1).
+                    .disabled(!viewModel.isAuthorized)
                 }
 
-                if fan.mode == 1 {
+                if isManual {
                     VStack(spacing: compactLayout ? 5 : 8) {
                         HStack {
                             Text("Target Speed")
@@ -73,7 +82,7 @@ struct FanControlRow: View {
 
                         Slider(
                             value: $sliderVal,
-                            in: Double(fan.minSpeed)...Double(fan.maxSpeed),
+                            in: sliderRange,
                             step: 50.0,
                             onEditingChanged: { editing in
                                 isEditingSlider = editing
@@ -92,6 +101,7 @@ struct FanControlRow: View {
                             presetButton(title: "Max", val: Double(fan.maxSpeed), compact: compactLayout)
                         }
                     }
+                    .disabled(!viewModel.isAuthorized)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 } else if !compactLayout {
                     Label("Mac system thermal controller is managing this fan.", systemImage: "cpu")
@@ -110,9 +120,15 @@ struct FanControlRow: View {
         )
         .frame(maxWidth: .infinity, alignment: .leading)
         // Keep slider synchronized with system status updates if user is not actively dragging it
-        .onChange(of: fan.targetSpeed) { _, newTarget in
-            if !isEditingSlider {
-                sliderVal = Double(newTarget)
+        .onChange(of: fan.targetSpeed) { _, _ in
+            if !isEditingSlider && isManual {
+                sliderVal = Double(FanViewModel.manualStartSpeed(for: fan))
+            }
+        }
+        // Entering Manual starts from the fan's current speed, not 0 (UI-3).
+        .onChange(of: isManual) { _, nowManual in
+            if nowManual && !isEditingSlider {
+                sliderVal = Double(FanViewModel.manualStartSpeed(for: fan))
             }
         }
     }
@@ -131,7 +147,7 @@ struct FanControlRow: View {
     var speedPercentage: Double {
         let range = Double(fan.maxSpeed - fan.minSpeed)
         guard range > 0 else { return 0 }
-        return ((sliderVal - Double(fan.minSpeed)) / range) * 100.0
+        return min(max(((sliderVal - Double(fan.minSpeed)) / range) * 100.0, 0), 100)
     }
     
     func getSpeedForPercentage(_ pct: Double) -> Double {

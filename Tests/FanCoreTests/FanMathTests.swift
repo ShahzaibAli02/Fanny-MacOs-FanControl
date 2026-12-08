@@ -50,4 +50,29 @@ final class FanMathTests: XCTestCase {
         XCTAssertEqual(FanMath.rpm(matching: 3000, sourceMinimum: 2000, sourceMaximum: 2000,
                                    targetMinimum: 1200, targetMaximum: 6241), 1200)
     }
+
+    func testAutomaticModes() {
+        XCTAssertTrue(FanMath.isAutomaticMode(0))
+        XCTAssertTrue(FanMath.isAutomaticMode(3))
+        XCTAssertFalse(FanMath.isAutomaticMode(1))
+        XCTAssertFalse(FanMath.isAutomaticMode(2))
+    }
+
+    func testManualStartUsesTargetWithinRange() {
+        XCTAssertEqual(FanMath.manualStartRPM(target: 3000, current: 2500, minimum: 1200, maximum: 5779), 3000)
+    }
+
+    func testManualStartUsesActualSpeedWhenTargetIsZero() {
+        // Apple Silicon reports a target of 0 in Auto (UI-3: the slider showed a negative %).
+        XCTAssertEqual(FanMath.manualStartRPM(target: 0, current: 2400, minimum: 1200, maximum: 5779), 2400)
+    }
+
+    func testManualStartClampsToRange() {
+        XCTAssertEqual(FanMath.manualStartRPM(target: 0, current: 0, minimum: 1200, maximum: 5779), 1200)
+        XCTAssertEqual(FanMath.manualStartRPM(target: 9000, current: 7000, minimum: 1200, maximum: 5779), 5779)
+    }
+
+    func testManualStartWithInvertedRangeReturnsMinimum() {
+        XCTAssertEqual(FanMath.manualStartRPM(target: 3000, current: 3000, minimum: 2000, maximum: 1000), 2000)
+    }
 }

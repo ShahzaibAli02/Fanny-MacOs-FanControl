@@ -36,4 +36,21 @@ enum FanMath {
         let percent = percent(forRPM: rpm, minimum: sourceMinimum, maximum: sourceMaximum) ?? 0
         return self.rpm(forPercent: percent, minimum: targetMinimum, maximum: targetMaximum)
     }
+
+    /// Whether an SMC fan mode value means the system controls the fan: 0 is automatic, and
+    /// 3 is reported on Apple Silicon for a fan in automatic mode. Mirrors
+    /// `SMC.FanMode.isAutomatic`, which the helper uses (it doesn't compile this file).
+    static func isAutomaticMode(_ mode: Int) -> Bool {
+        mode == 0 || mode == 3
+    }
+
+    /// The RPM a fan starts at when the user switches it to Manual (KNOWN_ISSUES P1-2, UI-3):
+    /// its current target when that lies within the range, otherwise its actual speed (the
+    /// target reads 0 in Auto on Apple Silicon), clamped to the range. An inverted range
+    /// returns `minimum`.
+    static func manualStartRPM(target: Int, current: Int, minimum: Int, maximum: Int) -> Int {
+        guard maximum >= minimum else { return minimum }
+        let candidate = target >= minimum && target <= maximum ? target : current
+        return min(max(candidate, minimum), maximum)
+    }
 }

@@ -78,3 +78,20 @@
 "%@ --°" = "%@ --°";
 "BAT" = "BAT";
 "Run in accessory mode" = "Run in accessory mode";
+
+/* Phase 2: control ownership, safety fallbacks and errors */
+"Fans controlled by macOS" = "Fans controlled by macOS";
+"Fans under manual control" = "Fans under manual control";
+"Fans controlled by rules" = "Fans controlled by rules";
+"Sensor data stale" = "Sensor data stale";
+"Applying fan changes" = "Applying fan changes";
+"Dismiss" = "Dismiss";
+"This Mac has no fans" = "This Mac has no fans";
+"Temperatures are still recorded above. There is nothing to control." = "Temperatures are still recorded above. There is nothing to control.";
+"Sensor data lost. Fans were returned to macOS." = "Sensor data lost. Fans were returned to macOS.";
+"Authorize the helper before changing the fans." = "Authorize the helper before changing the fans.";
+"Couldn’t change the fans (%@)." = "Couldn’t change the fans (%@).";
+"Rules were turned off after repeated fan write failures. Fans were returned to macOS." = "Rules were turned off after repeated fan write failures. Fans were returned to macOS.";
+"Rules paused while you control the fans manually." = "Rules paused while you control the fans manually.";
+"Couldn’t change Open at Login: %@" = "Couldn’t change Open at Login: %@";
+"Allow Fan Control in System Settings › General › Login Items." = "Allow Fan Control in System Settings › General › Login Items.";
