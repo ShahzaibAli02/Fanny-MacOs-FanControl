@@ -82,6 +82,32 @@ releasing to Auto before sleep.
 | P1-14 | `FanViewModel.swift:636-645` | Errors from autostart (`SMAppService`) registration are swallowed. |
 | P1-15 | `Views/RulesEngineView.swift:69` | `.padding(.horizontal, 24)` is hard-coded and ignores the compact layout. |
 
+## UI
+
+Found by code review. Items marked **(hypothesis)** need a screenshot from a real Mac to confirm.
+The target phase is in brackets.
+
+| # | Location | Issue |
+|---|---|---|
+| UI-1 | `Views/FanControlRow.swift`, menu presets in `App/FanControlApp.swift` | Fan controls stay enabled while the helper isn't authorized, so writes fail silently. Disable them and point to authorization. [Phase 2] |
+| UI-2 | `FanControlRow` mode picker | A click isn't reflected until the next successful poll, which can take up to about 38 s during an Apple Silicon unlock. There's no pending state, so repeated clicks spawn more helper processes. [Phase 2] |
+| UI-3 | `FanControlRow` slider | On switching to Manual, the slider starts from the Auto target (0 on Apple Silicon), so the label shows a negative percentage until the next poll. Fix with P1-2. [Phase 2] |
+| UI-4 | `App/FanControlApp.swift` menu bar label | Digits aren't monospaced, so the label's width changes every second and shifts the other menu bar items. [Phase 2 or 5] |
+| UI-5 | `TempHistoryChartView.swift:354,449-450,490` | `String(format:)` ignores the locale: fr/de/es get "." instead of ",". Celsius only, no °F. Use `MeasurementFormatter`, and keep storing °C. [Phase 5] |
+| UI-6 | `TempHistoryChartView.swift:338` | The x-axis forces a 24-hour clock, and the 24 h window shows no dates. [Phase 5] |
+| UI-7 | Chart line marks | Lines connect across gaps (app closed, sleep), so straight lines span hours with no data. Break the series on any gap longer than 90 s. [Phase 5] |
+| UI-8 | `TempHistoryChartView.swift:285` | The caption says "blue fan target", but the line is cyan and solid; FORK_CHANGELOG says dashed. [Phase 5] |
+| UI-9 | `SpinningFanView.swift:134,161` | Blade and hub geometry use fixed point offsets tuned for 80 pt, but the view is drawn at 88 and 140 pt, so the shape doesn't scale. **(hypothesis)** [Phase 5] |
+| UI-10 | `SpinningFanView` | The animation pauses whenever the app is inactive, so a visible but unfocused window shows a stopped fan while RPM changes. Pause on window occlusion instead. [Phase 5] |
+| UI-11 | `App/FanControlApp.swift` `onAppear` | Accessory mode is applied after the window appears, so the Dock icon flashes at launch. Apply it in `applicationWillFinishLaunching`. [Phase 2] |
+| UI-12 | `Views/ContentView.swift` | The authorization prompt sits below the history chart, so on first launch it's below the fold. [Phase 5] |
+| UI-13 | `ContentView` header with `HiddenTitleBarWindowStyle` | The compact header may overlap the traffic-light buttons. **(hypothesis)** [Phase 5] |
+| UI-14 | All views | No accessibility labels or values anywhere. Plain-style preset buttons have no focus ring, and text shrinks to about 6 pt. [Phase 5] |
+| UI-15 | `FanViewModel.rules` `didSet` | Every tick of a rule slider re-encodes all rules and writes them to UserDefaults. Debounce the save. [Phase 4] |
+
+P1-1 (errors only shown in the authorization card) and P1-14 (the autostart toggle silently flips
+back) are UI symptoms too.
+
 ## P2: security, architecture, performance, hygiene
 
 - **P2-1 Privilege model.** The setuid-root helper is written in Swift, links Foundation, and any
@@ -113,3 +139,10 @@ releasing to Auto before sleep.
 - **P2-9 Stale docs and comments.** A comment says "A read occurs every 1.5 seconds"
   (`FanViewModel.swift:677`); polling is 1.0 s. FORK_CHANGELOG gives the plot height as both 320 and
   240 pt. The README's claim about quitting is covered in P0-1. `Views/TempMetricCard.swift` is unused.
+- **P2-10 Not App-Sandboxed.** There's no entitlements file; `build.sh` signs with
+  `--options runtime` only. Nothing runs in the kernel (no kext), but the GUI app has a full user's
+  privileges. The sandbox can't be enabled with the setuid helper design: it would block the app's
+  IOKit access to AppleSMC, running the setuid helper (child processes inherit the sandbox), and the
+  AppleScript administrator authorization. The fix is part of Phase 3: a sandboxed app with no
+  network or file entitlements, which talks only to the root daemon over XPC through an
+  app-group-prefixed Mach service. See `docs/ROADMAP.md` Amendment A.3.

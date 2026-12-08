@@ -1,6 +1,6 @@
 # Roadmap: make Fan Control safe, reliable, and beautiful
 
-**Status:** Phase 0 in review. Update this line when a phase's PR merges.
+**Status:** Phase 0 in review (includes Amendment A.0). Update this line when a phase's PR merges.
 
 ## Context
 A full code review (now in `CLAUDE.md` and `docs/KNOWN_ISSUES.md`, merged in PR #1) found 6 P0
@@ -253,6 +253,91 @@ These are quick, important fixes that ship before the daemon. The pieces Phase 3
 - Tag `v3.0.0`, build and notarize the DMG, and draft a GitHub release with notes.
 
 ---
+
+## Amendment A (2026-12-08): UI bugs, modernization, sandboxing
+The user asked for a UI bug review, a modernization pass, and proper sandboxing. They chose
+**macOS 14 Sonoma as the new minimum**.
+
+### A.0 Do now (docs and config only, added to the open Phase 0 PR #2)
+- **Raise the floor to 14.0** in three places: `build.sh` (`MACOS_DEPLOYMENT_TARGET` default),
+  `Package.swift` (`.macOS(.v14)`), and CLAUDE.md (§1 rule 2, §2 table, §7: "macOS 14 floor;
+  `@Observable` allowed; two-parameter `onChange`"). No code needs to change for this.
+- Add the **UI-x** findings below to `docs/KNOWN_ISSUES.md` as a new "UI" section.
+- Add **P2-10 Not sandboxed** to `docs/KNOWN_ISSUES.md`.
+- **Correct CLAUDE.md §6.** The gray text measures about 5.6:1 contrast, which passes. The real
+  problem is size: 8–10 pt text shrunk to about 6 pt by `minimumScaleFactor`.
+- Fold the tasks below into the matching phases of ROADMAP. Update the PR description.
+
+### A.1 UI bugs found in the code review (KNOWN_ISSUES "UI" section; target phase in brackets)
+| # | Location | Bug |
+|---|---|---|
+| UI-1 | `Views/FanControlRow.swift`, menu presets in `App/FanControlApp.swift` | Fan controls stay enabled while the helper isn't authorized, so writes fail silently. Disable them and point to authorization. [P2] |
+| UI-2 | `FanControlRow` mode picker | A click isn't reflected until the next successful poll, which can take up to about 38 s during an Apple Silicon unlock. There's no pending state, so repeated clicks spawn more helpers. Add pending and progress state through `HelperClient`. [P2] |
+| UI-3 | `FanControlRow` slider | On switching to Manual, the slider starts from the Auto target (0 on Apple Silicon), so the label shows a negative percentage until the next poll. Fix along with P1-2. [P2] |
+| UI-4 | `App/FanControlApp.swift` menu bar label | The text width changes every second because digits aren't monospaced, which shifts the other menu bar items. [P5; trivial, can go in P2] |
+| UI-5 | `TempHistoryChartView.swift:354,449-450,490` | `String(format:)` ignores the locale: fr/de/es get "." instead of ",". Celsius only, no °F. Use `MeasurementFormatter` (it converts to the user's preferred unit), store °C. [P5] |
+| UI-6 | `TempHistoryChartView.swift:338` | The x-axis forces a 24-hour clock, and the 24 h window shows no dates. [P5] |
+| UI-7 | Chart line marks | Lines connect across gaps (app closed, sleep), drawing straight lines across hours. Break the series on any gap longer than 90 s. [P5] |
+| UI-8 | `TempHistoryChartView.swift:285` | The caption says "blue fan target", but the line is cyan and solid; FORK_CHANGELOG says dashed. [P5] |
+| UI-9 | `SpinningFanView.swift:134,161` | Blade and hub geometry use fixed point offsets tuned for 80 pt, but the view is drawn at 88 and 140 pt, so it doesn't scale *(hypothesis: confirm with a screenshot)*. Scale the geometry by radius. [P5] |
+| UI-10 | `SpinningFanView` | The animation pauses whenever the app is inactive, so a visible but unfocused window shows a stopped fan while RPM changes. Pause on window occlusion instead. [P5] |
+| UI-11 | `App/FanControlApp.swift` `onAppear` | Accessory mode is applied after the window appears, so the Dock icon flashes at launch. Apply it in `AppDelegate.applicationWillFinishLaunching`. [P2, with the AppDelegate] |
+| UI-12 | `Views/ContentView.swift` | The authorization prompt sits below the history chart, so on first launch it's below the fold. [P5] |
+| UI-13 | `ContentView` header with `HiddenTitleBarWindowStyle` | The compact header may overlap the traffic-light buttons *(hypothesis: screenshot)*. [P5] |
+| UI-14 | All views | No accessibility labels; plain-style preset buttons have no focus ring; text is effectively about 6 pt. [P5] |
+| UI-15 | `FanViewModel.rules` `didSet` | Every tick of a rule slider re-encodes all rules and writes them to UserDefaults. Debounce the save. [P4] |
+
+P1-1 (errors only shown inside the authorization card) and P1-14 (the autostart toggle flipping
+back silently) already cover two more UI symptoms.
+
+### A.2 Modernization (macOS 14 floor) — Phases 4 and 5
+- **Phase 4:** `@Observable` models replace `ObservableObject` as part of the `FanViewModel` split;
+  use the two-parameter `onChange`.
+- **Phase 5:**
+  - `.contentTransition(.numericText())` and `.monospacedDigit()` on every live value.
+  - `ContentUnavailableView` for the fanless, no-data, unauthorized, and daemon-not-approved states.
+  - Charts: `chartXSelection` replaces the custom hover overlay; `chartScrollableAxes` for the
+    24 h view.
+  - A `Settings` scene with `SettingsLink`.
+  - `MenuBarExtra` with `.window` style.
+  - Restrained `.symbolEffect` on status icons.
+  - **Liquid Glass:** `if #available(macOS 26, *) { .glassEffect() }` on cards and the popover,
+    falling back to `.regularMaterial`.
+  - Keep the Core Animation fan, and add Reduce Motion support.
+
+### A.3 Sandboxing (P2-10) — part of Phase 3
+**Current state:**
+- No entitlements file. The app and helper are signed only with `--options runtime` (hardened
+  runtime), so **the app isn't App-Sandboxed**.
+- Nothing runs in the kernel: there's no kext, only the AppleSMC IOKit user client that already
+  exists.
+
+**Why not enable it now:** the App Sandbox would break the current design. It blocks:
+- opening AppleSMC through IOKit from the app;
+- running the setuid helper, because child processes inherit the sandbox;
+- the AppleScript administrator authorization.
+
+So sandboxing comes with the daemon:
+- **App:**
+  - Entitlements `com.apple.security.app-sandbox` = true, with **no** network or file entitlements.
+  - `com.apple.security.application-groups` = [`<TEAMID>.io.github.jptorres26.FanControl`].
+  - The daemon's `MachServices` name is prefixed with that group, so the sandboxed app may look
+    it up. *(Verify in the 3.0 spike. Fallback: `temporary-exception.mach-lookup.global-name`.)*
+  - The app no longer links IOKit or `Core/SMC.swift`; every SMC access goes through XPC.
+- **Daemon:**
+  - Runs as root with hardened runtime, not App-Sandboxed, because it needs IOKit writes.
+  - Its surface stays minimal: XPC only, a client code-signing requirement, argument validation,
+    and no shell or file writes.
+- **Containers:** once sandboxed, the app's preferences and Application Support live in
+  `~/Library/Containers/<id>/`. Together with the bundle-id change, migrate from
+  `com.pair.FanControl`, via `container-migration.plist` or a one-time import. Pick the mechanism
+  in the spike.
+- **Checks:**
+  - CI asserts that `codesign -d --entitlements - "Fan Control.app"` contains `app-sandbox` true,
+    and that both binaries carry the hardened runtime flag.
+  - Hardware: during a full manual, rules, and reset session,
+    `log show --last 5m --predicate 'sender == "Sandbox"'` shows no denials for the app. Login
+    item and sleep/wake behaviour still work.
 
 ## Critical files
 `ViewModels/FanViewModel.swift`, `Core/SMC.swift`, `Helper/main.swift` (removed in Phase 3),

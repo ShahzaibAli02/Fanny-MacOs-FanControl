@@ -17,8 +17,10 @@ phase status current.
    to heat, is worse than no app. Every change must keep the invariants in §5.
 2. **You cannot build or run this here.** The cloud container is Linux with no Swift toolchain,
    no macOS SDK, and no SMC. So:
-   - Write code against **macOS 13 APIs**: no `@Observable`; use `onChange(of:) { newValue in }`
-     (the one-argument form) and `ObservableObject`/`@Published`. Check API availability yourself.
+   - Write code against **macOS 14 APIs** (the floor since Amendment A). `@Observable`,
+     the two-parameter `onChange(of:) { old, new in }`, `ContentUnavailableView`,
+     `chartXSelection`, and `.contentTransition(.numericText())` are all allowed. Anything newer
+     (e.g. macOS 26 `glassEffect`) needs `if #available`. Check API availability yourself.
    - Never claim a change "works". Say what you checked by reading the code. Verification
      happens in CI (`.github/workflows/ci.yml`: `swift test` + `build.sh` on `macos-15`) and on
      the user's Mac when it's attached through Remote Control (Bash with `_host`):
@@ -40,7 +42,7 @@ or a ZIP if `hdiutil` fails.
 |---|---|---|
 | `SIGNING_IDENTITY` | `-` (ad hoc) | Pass a Developer ID identity for distribution. The DMG is only signed with a real identity. |
 | `ARCHS` | `arm64 x86_64` | `arm64` builds faster. |
-| `MACOS_DEPLOYMENT_TARGET` | `13.0` | This is the API floor. |
+| `MACOS_DEPLOYMENT_TARGET` | `14.0` | This is the API floor (also `Package.swift`, README). |
 
 - Source lists: `HELPER_SOURCES` = `Core/SMC.swift Helper/main.swift`. `APP_SOURCES` globs
   `Models/ ViewModels/ Views/` but **lists `Core/*` files explicitly**. A new `Core/` file must be
@@ -91,6 +93,12 @@ or a ZIP if `hdiutil` fails.
 | `Core/Control/FanMath.swift` | Pure percent ↔ RPM conversion (unit-tested). Not yet wired into the view model (Phase 1). |
 | `Core/Localization.swift` | `L10n.text` / `L10n.format` for runtime-built strings. |
 | `Localization/*.lproj` | en (dev), fr (verified), de/es/zh-Hans (unverified). |
+
+**Security posture today:** the app and helper are signed with hardened runtime only. The app is
+**not App-Sandboxed** (there's no entitlements file), and nothing runs in the kernel: there's no
+kext, only the existing AppleSMC IOKit user client. The App Sandbox can't be enabled with the setuid
+helper design; it arrives with the Phase 3 daemon (see `docs/ROADMAP.md` Amendment A.3,
+KNOWN_ISSUES P2-10).
 
 **Persisted UserDefaults keys:** `triggerRules`, `isRulesEngineEnabled`,
 `maximumCommandRiseRatePercentPerSecond`, `maximumCommandFallRatePercentPerSecond`,
@@ -175,7 +183,9 @@ Renaming a key loses user data, so migrate it instead.
 ## 6. Design direction ("beautiful")
 
 The current UI works but is ad hoc: dark mode is forced, there are ~12 raw font sizes, 7 accent
-hues with overlapping meanings (purple means GPU *and* rules), and low-contrast 8–10 pt gray text.
+hues with overlapping meanings (purple means GPU *and* rules), and tiny text: 8–10 pt, shrunk to
+about 6 pt by `minimumScaleFactor`. (Gray-on-dark contrast is about 5.6:1, which passes; the problem
+is size.) The UI defect list is the "UI" section of `docs/KNOWN_ISSUES.md`.
 Target a **native, calm, instrument-panel** look:
 
 - **Native first.** Follow the macOS HIG: system materials (`.regularMaterial`), semantic colors
@@ -189,6 +199,10 @@ Target a **native, calm, instrument-panel** look:
 - **Hierarchy:** (1) who controls the fans, and the state now; (2) per-fan control; (3) history;
   (4) rules. Advanced tuning (rates, hysteresis, deadband) belongs in a `Settings` scene.
 - **Menu bar:** consider `.menuBarExtraStyle(.window)` for a rich popover with live mini gauges.
+- **Modern SwiftUI (macOS 14):** `.contentTransition(.numericText())`, `ContentUnavailableView`
+  for empty or unauthorized states, `chartXSelection`, a `Settings` scene with `SettingsLink`, and
+  restrained `.symbolEffect`. **Liquid Glass** (`.glassEffect()`) only behind
+  `if #available(macOS 26, *)`, falling back to `.regularMaterial`.
 - **Motion:** honor Reduce Motion (stop the spin and show RPM), keep transitions ≤ 0.3 s, and no
   per-frame SwiftUI redraws.
 - **Accessibility:** VoiceOver labels and values for the fan indicator, chart, and sliders; full
@@ -201,7 +215,7 @@ Target a **native, calm, instrument-panel** look:
 - **Localization:** every new user-visible string goes into **all five** `Localizable.strings`
   with the key unchanged, and placeholders kept in the same order. Mark non-verified translations
   in the PR. SwiftUI literals localize automatically. Runtime strings go through `L10n`.
-- macOS 13 floor. Mark new UI state `@MainActor`. Keep blocking work (Process, IOKit) off the
+- macOS 14 floor. Mark new UI state `@MainActor`. Keep blocking work (Process, IOKit) off the
   main thread.
 - Pure logic (the control pipeline, sample validation, percentage↔RPM) should move into
   Foundation-only types with no SwiftUI, AppKit, or IOKit imports, so it can be unit-tested
