@@ -24,7 +24,7 @@ struct FanControlApp: App {
                         NSApplication.shared.setActivationPolicy(.accessory)
                     }
                 }
-                .onChange(of: scenePhase) { newPhase in
+                .onChange(of: scenePhase) { _, newPhase in
                     viewModel.setAppActive(newPhase == .active)
                 }
         }

@@ -35,8 +35,11 @@ phase status current.
 ## 2. Build system (no Xcode project, no SPM)
 
 `build.sh` calls `swiftc` directly, once per architecture, then `lipo`s the results into a
-Universal 2 `Fan Control.app`. It signs the bundle with hardened runtime and packages a DMG,
-or a ZIP if `hdiutil` fails.
+Universal 2 `Fan Control.app`. It assembles and signs the bundle with hardened runtime in a
+temporary folder outside the source tree (an iCloud-synced checkout otherwise adds attributes
+that make `codesign` fail), packages a DMG with `diskutil image create` (or `hdiutil` on older
+macOS), falls back to a ZIP if both fail, and finally moves the signed `Fan Control.app` next
+to the sources.
 
 | Env var | Default | Notes |
 |---|---|---|

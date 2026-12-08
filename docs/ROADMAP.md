@@ -113,7 +113,8 @@ These are quick, important fixes that ship before the daemon. The pieces Phase 3
    - **Command coalescing:** keep the latest desired command per fan. Only one write is in flight
      at a time. `reset` clears the pending sets and bumps a generation counter, so a stale result
      is dropped.
-   - These fix P0-4, P0-5 (the hang), P1-1, and P1-7 (app side). Every failure is published as
+   - These fix P0-4, P0-5 (the hang), and P1-1. (P1-7 is already fixed: `get` no longer merges
+     stderr into the JSON pipe.) Every failure is published as
      `lastError`, and the UI shows it in a banner.
 2. **Polling (P0-3):** add the timer with `RunLoop.main.add(timer, forMode: .common)`. While
    control is owned by Manual or Rules, hold
@@ -147,7 +148,6 @@ These are quick, important fixes that ship before the daemon. The pieces Phase 3
    - P1-14: show autostart errors.
    - P1-15: compact padding in the rules view.
 8. **SMC and helper:**
-   - P1-7: route `SMC` diagnostics to stderr (`FileHandle.standardError`).
    - P1-5 and P1-6: add `getValue(_:allowZero:)`, used for `F{n}Ac`, `F{n}Tg`, `F{n}Mn`, and `FNum`.
      When `FNum` is missing or 0, the helper emits `{"fans":[],…temps}`. The UI gets a
      **"This Mac has no fans"** state that still shows temperatures and hides fan and rules controls.

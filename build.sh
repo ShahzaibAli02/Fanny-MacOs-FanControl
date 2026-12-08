@@ -11,7 +11,16 @@ HELPER_EXECUTABLE="smc-helper"
 SIGNING_IDENTITY="${SIGNING_IDENTITY:--}"
 APP_VERSION="$(tr -d '[:space:]' < VERSION)"
 
-APP_DIR="${APP_NAME}.app"
+APP_OUTPUT="${APP_NAME}.app"
+# The bundle is assembled, signed and packaged in a private folder outside the source
+# tree, then moved into place. A source folder synced by iCloud Drive (or another File
+# Provider) keeps adding Finder-info and file-provider attributes to new files, and
+# codesign refuses a bundle carrying them ("resource fork, Finder information, or
+# similar detritus not allowed"). Clearing them in place loses that race.
+STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/fancontrol-build.XXXXXX")"
+trap 'rm -rf "$STAGING_DIR"' EXIT
+APP_DIR="$STAGING_DIR/$APP_OUTPUT"
+DIST_DIR="$STAGING_DIR/dist"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -60,7 +69,7 @@ echo "Version: $APP_VERSION"
 echo "Deployment target: macOS $MACOS_DEPLOYMENT_TARGET"
 echo "Architectures: $ARCHS"
 
-rm -rf "$APP_DIR" "$PRODUCTS_DIR"
+rm -rf "$APP_OUTPUT" "$PRODUCTS_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$PRODUCTS_DIR" "$MODULE_CACHE_DIR"
 
 app_slices=()
@@ -160,24 +169,37 @@ vtool -show-build "$MACOS_DIR/$HELPER_EXECUTABLE" | grep "minos"
 
 # 7. Codesign app bundle and binaries
 echo "Codesigning app and binaries..."
+# Resources copied from a synced source folder bring its attributes along; drop them.
+xattr -cr "$APP_DIR"
 codesign --force --sign "$SIGNING_IDENTITY" --options runtime "$MACOS_DIR/$HELPER_EXECUTABLE"
 codesign --force --sign "$SIGNING_IDENTITY" --options runtime "$MACOS_DIR/$APP_EXECUTABLE"
 codesign --force --sign "$SIGNING_IDENTITY" --options runtime "$APP_DIR"
+codesign --verify --deep --strict "$APP_DIR"
 
 # 8. Create a drag-and-drop DMG when possible. Some managed, sandboxed, or
-# headless environments cannot provide the device service required by hdiutil;
-# in that case, preserve the signed app in a Finder-installable ZIP instead.
+# headless environments cannot provide the device service that disk image tools
+# need; in that case, preserve the signed app in a Finder-installable ZIP instead.
 echo "Packaging to DMG..."
 rm -f "Fan Control.dmg"
 rm -f "Fan Control.zip"
-rm -rf dist
-mkdir -p dist
-cp -R "$APP_DIR" dist/
+mkdir -p "$DIST_DIR"
+cp -R "$APP_DIR" "$DIST_DIR/"
 # Add a symbolic link to /Applications for easy drag-and-drop installation
-ln -s /Applications dist/Applications
+ln -s /Applications "$DIST_DIR/Applications"
 
-if hdiutil create -volname "Fan Control v$APP_VERSION" -srcfolder dist -ov -format UDZO "Fan Control.dmg"; then
-    rm -rf dist
+# `diskutil image create` replaces `hdiutil create` on newer macOS, where hdiutil prints a
+# deprecation warning. Older build hosts don't have it, so fall back to hdiutil there.
+create_dmg() {
+    local volume_name="Fan Control v$APP_VERSION"
+    if diskutil image create from --help >/dev/null 2>&1; then
+        diskutil image create from --format UDZO --volumeName "$volume_name" \
+            "$DIST_DIR" "Fan Control.dmg"
+    else
+        hdiutil create -volname "$volume_name" -srcfolder "$DIST_DIR" -ov -format UDZO "Fan Control.dmg"
+    fi
+}
+
+if create_dmg; then
     if [ "$SIGNING_IDENTITY" != "-" ]; then
         echo "Codesigning DMG..."
         codesign --force --sign "$SIGNING_IDENTITY" "Fan Control.dmg"
@@ -185,9 +207,15 @@ if hdiutil create -volname "Fan Control v$APP_VERSION" -srcfolder dist -ov -form
     echo "=== Build and Packaging Complete: 'Fan Control.dmg' created successfully ==="
 else
     rm -f "Fan Control.dmg"
-    rm -rf dist
 
     echo "Warning: DMG packaging failed; creating a ZIP fallback..."
     ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "Fan Control.zip"
     echo "=== Build and Packaging Complete: 'Fan Control.zip' created successfully ==="
 fi
+
+# Put the signed bundle next to the sources, where `open "Fan Control.app"` expects it.
+# A synced folder then tags the bundle folder itself. That leaves the code signature intact
+# and the app launches, but `codesign --verify --strict` reports the tag. The signature was
+# verified strictly above, and the copy inside the DMG or ZIP is clean.
+mv "$APP_DIR" "$APP_OUTPUT"
+echo "Signed app bundle: $APP_OUTPUT"

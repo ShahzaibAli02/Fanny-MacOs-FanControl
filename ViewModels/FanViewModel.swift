@@ -263,9 +263,11 @@ class FanViewModel: ObservableObject {
             task.executableURL = URL(fileURLWithPath: path)
             task.arguments = ["get"]
             
+            // stdout carries only the JSON line. The helper's diagnostics go to its
+            // stderr, which is forwarded to the app's stderr instead of being mixed in.
             let pipe = Pipe()
             task.standardOutput = pipe
-            task.standardError = pipe
+            task.standardError = FileHandle.standardError
             
             do {
                 try task.run()

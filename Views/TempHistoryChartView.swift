@@ -393,10 +393,10 @@ struct TempHistoryChartView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Color.white.opacity(0.05), lineWidth: 1)
         )
-        .onChange(of: displayedSeries) { _ in
+        .onChange(of: displayedSeries) {
             hoveredTime = nil
         }
-        .onChange(of: timeWindowRawValue) { _ in
+        .onChange(of: timeWindowRawValue) {
             hoveredTime = nil
         }
     }

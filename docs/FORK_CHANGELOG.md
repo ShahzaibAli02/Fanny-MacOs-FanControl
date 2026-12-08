@@ -327,11 +327,23 @@ signing as a first-class release concern.
 - Core Animation replaced the observed continuous SwiftUI drawing cost; manual
   interactive testing reported substantially lower idle/visible CPU use.
 
-The build script now falls back automatically to `Fan Control.zip` if `hdiutil`
-cannot create the optional DMG because no device service is available. The ZIP
+The build script now falls back automatically to `Fan Control.zip` if the
+optional DMG cannot be created because no device service is available. The ZIP
 contains the same built and signed `.app` bundle and can be unzipped then moved
 to Applications. A successful DMG continues to be the preferred drag-and-drop
 installer.
+
+The bundle is assembled and signed in a temporary folder outside the source
+tree and moved into place afterwards. A checkout in an iCloud-synced folder such
+as `~/Documents` keeps receiving Finder-info and file-provider attributes, which
+made `codesign` fail with "resource fork, Finder information, or similar
+detritus not allowed". The DMG is built with `diskutil image create` where it
+exists, because `hdiutil create` is deprecated on current macOS, and with
+`hdiutil` on older build hosts.
+
+The helper's stdout carries only its JSON or status line: `SMC` diagnostics now
+go to stderr, and the app no longer merges the helper's stderr into the JSON it
+decodes (formerly KNOWN_ISSUES P1-7).
 
 ## Known limitations and proposed follow-up
 

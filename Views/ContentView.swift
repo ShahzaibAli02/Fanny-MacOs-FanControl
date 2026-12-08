@@ -199,7 +199,7 @@ struct ContentView: View {
                                     }
                                 }
                                 .toggleStyle(SwitchToggleStyle(tint: .teal))
-                                .onChange(of: viewModel.isAutoStart) { newValue in
+                                .onChange(of: viewModel.isAutoStart) { _, newValue in
                                     viewModel.toggleAutoStart(newValue)
                                 }
 
