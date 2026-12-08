@@ -41,6 +41,7 @@
 "Min" = "Min.";
 "Min. target change" = "Min. Vorgabenänderung";
 "Move Fan Control to Applications before authorizing. The helper tool can’t be configured on a read-only disk image." = "Verschiebe Fan Control vor der Autorisierung in Programme. Das Hilfsprogramm kann nicht auf einem schreibgeschützten Volume eingerichtet werden.";
+"Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service." = "Verschiebe Fan Control vor der Autorisierung in Programme. Das Hilfsprogramm kann nicht in einem Ordner eingerichtet werden, der mit iCloud Drive oder einem anderen Cloud-Dienst synchronisiert wird.";
 "No temperature data recorded in this time range yet." = "In diesem Zeitraum wurden noch keine Temperaturdaten aufgezeichnet.";
 "Now" = "Jetzt";
 "Open Fan Control Center..." = "Lüftersteuerungszentrale öffnen…";

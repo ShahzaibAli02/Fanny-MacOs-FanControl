@@ -43,6 +43,7 @@
 "Min" = "最低";
 "Min. target change" = "最小目标变化";
 "Move Fan Control to Applications before authorizing. The helper tool can’t be configured on a read-only disk image." = "请先将风扇控制移到“应用程序”，再进行授权。辅助工具无法在只读磁盘映像中配置。";
+"Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service." = "请先将风扇控制移到“应用程序”，再进行授权。辅助工具无法在由 iCloud 云盘或其他云服务同步的文件夹中配置。";
 "No temperature data recorded in this time range yet." = "此时间范围内尚无温度数据。";
 "Now" = "现在";
 "Open Fan Control Center..." = "打开风扇控制中心…";

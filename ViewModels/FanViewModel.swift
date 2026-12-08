@@ -144,6 +144,9 @@ class FanViewModel: ObservableObject {
     private var isAppActive = true
     private var isStatusUpdateInProgress = false
     
+    private static let syncedFolderAuthorizationMessage =
+        "Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service."
+
     var helperPath: String {
         let bundleHelper = Bundle.main.bundlePath + "/Contents/MacOS/smc-helper"
         if FileManager.default.fileExists(atPath: bundleHelper) {
@@ -190,7 +193,16 @@ class FanViewModel: ObservableObject {
             self.errorMessage = L10n.text("Helper tool ‘smc-helper’ not found. Please verify project compilation.")
             return
         }
-        
+
+        // Folders synced by iCloud Drive (such as Desktop and Documents) refuse ownership
+        // changes even for root, so `chown root:wheel` would fail after the password prompt.
+        // Say so before asking for the password.
+        let helperURL = URL(fileURLWithPath: path)
+        if (try? helperURL.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true {
+            self.errorMessage = L10n.text(Self.syncedFolderAuthorizationMessage)
+            return
+        }
+
         // The path is embedded as an escaped AppleScript string and quoted for the
         // shell with `quoted form of`, so quotes or `$(...)` in the bundle path
         // cannot inject commands into this root shell. Only the setuid bit is
@@ -217,6 +229,9 @@ class FanViewModel: ObservableObject {
                     let desc = err[NSAppleScript.errorMessage] as? String ?? L10n.text("Authorization rejected or failed.")
                     if desc.contains("Read-only file system") {
                         self.errorMessage = L10n.text("Move Fan Control to Applications before authorizing. The helper tool can’t be configured on a read-only disk image.")
+                    } else if desc.contains("chown") && desc.contains("Operation not permitted") {
+                        // Other sync services (File Provider extensions) refuse it the same way.
+                        self.errorMessage = L10n.text(Self.syncedFolderAuthorizationMessage)
                     } else {
                         self.errorMessage = desc
                     }
