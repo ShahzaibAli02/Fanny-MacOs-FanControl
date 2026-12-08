@@ -39,13 +39,14 @@ when the app is hidden. Thermal control pauses in either case.
 plus `beginActivity(options: .userInitiatedAllowingIdleSystemSleep, …)` while rules or manual
 control are active.
 
-### P0-5. Helper hangs and sensor loss aren't handled
-`ViewModels/FanViewModel.swift:256-310`. `waitUntilExit()` has no timeout. If the helper hangs,
-`isStatusUpdateInProgress` stays true and polling stops for good. If decoding fails, the stale
-values stay on screen with no indicator, and `evaluateRules` just doesn't run, so fans stay at
-whatever was last forced.
-**Fix:** a timeout plus termination; a "data stale" UI state; fall back to Auto after N seconds
-without valid sensor data while the app is controlling the fans.
+### P0-5. Sensor loss isn't handled (helper hangs fixed)
+Helper calls now have a time limit (`Core/Control/HelperProcess.swift`: `get` 3 s, `set` 45 s,
+`reset` 30 s; SIGTERM, then SIGKILL), so a hung helper no longer stops polling or blocks the
+write queue. **Still open:** if `get` keeps failing or decoding fails, the stale values stay on
+screen with no indicator, and `evaluateRules` just doesn't run, so fans stay at whatever was
+last forced.
+**Fix:** a "data stale" UI state; fall back to Auto after N seconds without valid sensor data
+while the app is controlling the fans (ROADMAP Phase 2, item 6).
 
 ### P0-6. Sleep and wake aren't handled (hypothesis)
 There are no `NSWorkspace.willSleepNotification` / `didWakeNotification` handlers. If the SMC resets

@@ -280,51 +280,36 @@ class FanViewModel: ObservableObject {
         isStatusUpdateInProgress = true
         
         DispatchQueue.global(qos: .default).async {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: path)
-            task.arguments = ["get"]
-            
-            // stdout carries only the JSON line. The helper's diagnostics go to its
-            // stderr, which is forwarded to the app's stderr instead of being mixed in.
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            task.standardError = FileHandle.standardError
-            
-            do {
-                try task.run()
-                task.waitUntilExit()
-                
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let decoded = try? JSONDecoder().decode(SystemStatusJSON.self, from: data) {
-                    DispatchQueue.main.async {
-                        self.fans = decoded.fans
-                        self.cpuTemp = self.acceptTemperature(
-                            decoded.cpuTemp,
-                            previous: self.cpuTemp,
-                            sensor: .cpu
-                        )
-                        self.gpuTemp = self.acceptTemperature(
-                            decoded.gpuTemp,
-                            previous: self.gpuTemp,
-                            sensor: .gpu
-                        )
-                        self.batteryTemp = self.acceptTemperature(
-                            decoded.batteryTemp,
-                            previous: self.batteryTemp,
-                            sensor: .battery
-                        )
-                        self.isPollingActive = true
-                        self.evaluateRules()
-                        self.recordHistoryIfNeeded()
-                        self.isStatusUpdateInProgress = false
-                    }
-                } else {
-                    DispatchQueue.main.async {
-                        self.isStatusUpdateInProgress = false
-                    }
+            // stdout carries only the JSON line; the helper's diagnostics go to the app's
+            // stderr. The time limit keeps a hung helper from stopping polling (P0-5).
+            let result = HelperProcess.run(executable: path, arguments: ["get"], timeout: HelperProcess.statusTimeout)
+            if let failure = result.failureDescription {
+                FileHandle.standardError.write(Data("smc-helper get \(failure)\n".utf8))
+            }
+            if result.succeeded, let decoded = try? JSONDecoder().decode(SystemStatusJSON.self, from: result.stdout) {
+                DispatchQueue.main.async {
+                    self.fans = decoded.fans
+                    self.cpuTemp = self.acceptTemperature(
+                        decoded.cpuTemp,
+                        previous: self.cpuTemp,
+                        sensor: .cpu
+                    )
+                    self.gpuTemp = self.acceptTemperature(
+                        decoded.gpuTemp,
+                        previous: self.gpuTemp,
+                        sensor: .gpu
+                    )
+                    self.batteryTemp = self.acceptTemperature(
+                        decoded.batteryTemp,
+                        previous: self.batteryTemp,
+                        sensor: .battery
+                    )
+                    self.isPollingActive = true
+                    self.evaluateRules()
+                    self.recordHistoryIfNeeded()
+                    self.isStatusUpdateInProgress = false
                 }
-            } catch {
-                print("Status fetch failed: \(error)")
+            } else {
                 DispatchQueue.main.async {
                     self.isStatusUpdateInProgress = false
                 }
@@ -355,14 +340,15 @@ class FanViewModel: ObservableObject {
         guard let command = fanCommands.next() else { return }
         let path = helperPath
         fanCommandQueue.async {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: path)
-            task.arguments = command.helperArguments
-            do {
-                try task.run()
-                task.waitUntilExit()
-            } catch {
-                FileHandle.standardError.write(Data("Fan command \(command.helperArguments) failed: \(error)\n".utf8))
+            // A hung helper is killed after its time limit, so it can't hold up the commands
+            // queued behind it, above all a reset (P0-5). Failures are logged here; showing
+            // them in the UI is P1-1.
+            let timeout = command == .reset ? HelperProcess.resetTimeout : HelperProcess.setTimeout
+            let result = HelperProcess.run(executable: path, arguments: command.helperArguments, timeout: timeout)
+            if let failure = result.failureDescription {
+                let status = String(decoding: result.stdout, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                FileHandle.standardError.write(Data("smc-helper \(command.helperArguments.joined(separator: " ")) \(failure) \(status)\n".utf8))
             }
             DispatchQueue.main.async {
                 self.runNextFanCommand()

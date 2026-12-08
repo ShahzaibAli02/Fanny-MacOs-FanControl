@@ -113,10 +113,11 @@ These are quick, important fixes that ship before the daemon. The pieces Phase 3
    - **Command coalescing:** keep the latest desired command per fan. Only one write is in flight
      at a time. `reset` clears the pending sets and bumps a generation counter, so a stale result
      is dropped.
-   - These fix P0-5 (the hang) and P1-1. (Already done: P1-7, `get` no longer merges stderr into
-     the JSON pipe; P0-4, writes go through the serial, coalescing `FanCommandCoalescer`.)
-     Every failure is published as
-     `lastError`, and the UI shows it in a banner.
+   - This fixes P1-1: every failure is published as `lastError`, and the UI shows it in a banner.
+     (Already done in Phase 0: P1-7, `get` no longer merges stderr into the JSON pipe; P0-4,
+     writes go through the serial, coalescing `FanCommandCoalescer`; the P0-5 hang, every call
+     goes through `Core/Control/HelperProcess.run` with these time limits, `reset` at 30 s.
+     `HelperClient` wraps those pieces and adds the published error state.)
 2. **Polling (P0-3):** add the timer with `RunLoop.main.add(timer, forMode: .common)`. While
    control is owned by Manual or Rules, hold
    `ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason:)`,

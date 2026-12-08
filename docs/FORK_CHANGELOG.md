@@ -361,6 +361,12 @@ Fixes from hardware testing on an M1 Pro MacBook Pro (macOS 27.2.1):
   back into themselves (up to 387 helper calls per minute were measured). Rules
   now run once per one-second poll, so a ramp writes each fan at most once per
   second and a steady command writes nothing.
+- **Helper calls have a time limit** (part of P0-5), in `Core/Control/HelperProcess.swift`:
+  `get` 3 s, `set` 45 s (the Apple Silicon unlock can take about 38 s), `reset` 30 s.
+  A helper that overruns gets SIGTERM, then SIGKILL after 1 s. Without the limit, a hung
+  `get` stopped polling for good, and with writes now serialized a hung `set` would also
+  have held up the reset queued behind it. Failed or timed-out writes are logged to stderr;
+  showing them in the UI is still P1-1.
 
 ## Known limitations and proposed follow-up
 

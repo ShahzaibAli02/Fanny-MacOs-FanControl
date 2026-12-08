@@ -66,7 +66,7 @@ to the sources.
 ```
 ┌──────────────── Fan Control.app (user, hardened runtime) ────────────────┐
 │ App/FanControlApp.swift   WindowGroup + MenuBarExtra, owns FanViewModel  │
-│ ViewModels/FanViewModel   polling, rules engine, persistence, IPC (785 L)│
+│ ViewModels/FanViewModel   polling, rules engine, persistence, IPC        │
 │ Views/*                   SwiftUI + one Core Animation NSView            │
 └───────────────┬──────────────────────────────────────────────────────────┘
                 │ Process() spawn per call — every 1 s for `get`
@@ -96,6 +96,7 @@ to the sources.
 | `Core/Control/FanMath.swift` | Pure percent ↔ RPM conversion, including the linked-fan mapping (unit-tested). |
 | `Core/Control/ThresholdLatch.swift` | On/off state of threshold rules with hysteresis around the threshold (unit-tested). |
 | `Core/Control/FanCommandCoalescer.swift` | Serial fan-write queue state: latest command per fan, `reset` drops pending sets (unit-tested). |
+| `Core/Control/HelperProcess.swift` | Runs `smc-helper` with a time limit (`get` 3 s, `set` 45 s, `reset` 30 s; SIGTERM then SIGKILL), stdout and stderr kept apart (unit-tested). |
 | `Core/Localization.swift` | `L10n.text` / `L10n.format` for runtime-built strings. |
 | `Localization/*.lproj` | en (dev), fr (verified), de/es/zh-Hans (unverified). |
 
@@ -172,6 +173,8 @@ Renaming a key loses user data, so migrate it instead.
    sets. Writes never trigger a status refresh themselves: a refresh re-runs `evaluateRules`,
    which during a ramp queues another sub-percent step, so they fed back into each other
    (387 writes/min were measured). Rules are evaluated once per one-second poll.
+9. Every helper call goes through `HelperProcess.run` with a time limit, so a hung helper can't
+   stop polling or hold up a queued `reset`. Write failures are logged to stderr only (P1-1).
 
 ## 5. Safety invariants (must always hold — PRs are reviewed against these)
 
