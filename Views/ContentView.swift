@@ -3,6 +3,11 @@ import SwiftUI
 // MARK: - Main Content View
 struct ContentView: View {
     @ObservedObject var viewModel: FanViewModel
+
+    /// Read from Info.plist, which build.sh fills from the VERSION file.
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    }
     
     var body: some View {
         GeometryReader { geometry in
@@ -20,7 +25,7 @@ struct ContentView: View {
                             .font(.system(size: compactLayout ? 18 : 20, weight: .black))
                             .foregroundColor(.white)
                         
-                        Text("v2.0")
+                        Text(verbatim: "v\(appVersion)")
                             .font(.system(size: 10, weight: .bold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)

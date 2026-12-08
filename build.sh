@@ -6,7 +6,10 @@ set -euo pipefail
 APP_NAME="Fan Control"
 APP_EXECUTABLE="FanControl"
 HELPER_EXECUTABLE="smc-helper"
-SIGNING_IDENTITY="${SIGNING_IDENTITY:-Developer ID Application: Shahzaib Ali (VJ3BBPZBDU)}"
+# Ad hoc ("-") by default. Pass a real identity for distribution, e.g.
+# SIGNING_IDENTITY="Developer ID Application: Name (TEAMID)" ./build.sh
+SIGNING_IDENTITY="${SIGNING_IDENTITY:--}"
+APP_VERSION="$(tr -d '[:space:]' < VERSION)"
 
 APP_DIR="${APP_NAME}.app"
 CONTENTS_DIR="$APP_DIR/Contents"
@@ -29,6 +32,7 @@ HELPER_SOURCES=(
 APP_SOURCES=(
     Core/SMC.swift
     Core/Localization.swift
+    Core/Control/*.swift
     Models/*.swift
     ViewModels/*.swift
     Views/*.swift
@@ -52,6 +56,7 @@ create_universal_binary() {
 }
 
 echo "=== Building Fan Control App Bundle ==="
+echo "Version: $APP_VERSION"
 echo "Deployment target: macOS $MACOS_DEPLOYMENT_TARGET"
 echo "Architectures: $ARCHS"
 
@@ -110,7 +115,7 @@ cat <<EOF > "$CONTENTS_DIR/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0</string>
+    <string>$APP_VERSION</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>CFBundleDevelopmentRegion</key>
@@ -171,10 +176,12 @@ cp -R "$APP_DIR" dist/
 # Add a symbolic link to /Applications for easy drag-and-drop installation
 ln -s /Applications dist/Applications
 
-if hdiutil create -volname "Fan Control v2.0" -srcfolder dist -ov -format UDZO "Fan Control.dmg"; then
+if hdiutil create -volname "Fan Control v$APP_VERSION" -srcfolder dist -ov -format UDZO "Fan Control.dmg"; then
     rm -rf dist
-    echo "Codesigning DMG..."
-    codesign --force --sign "$SIGNING_IDENTITY" "Fan Control.dmg"
+    if [ "$SIGNING_IDENTITY" != "-" ]; then
+        echo "Codesigning DMG..."
+        codesign --force --sign "$SIGNING_IDENTITY" "Fan Control.dmg"
+    fi
     echo "=== Build and Packaging Complete: 'Fan Control.dmg' created successfully ==="
 else
     rm -f "Fan Control.dmg"

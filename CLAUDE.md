@@ -6,6 +6,8 @@ Fork of `ShahzaibAli02/Fanny-MacOs-FanControl` (MIT). Origin: `jptorres26/MacOs-
 
 The open defect and risk register is **`docs/KNOWN_ISSUES.md`**. Read it before changing
 control, SMC, or helper code. Update it in the same commit that fixes or finds an issue.
+The phased work plan is **`docs/ROADMAP.md`**: follow its standing procedure and keep its
+phase status current.
 
 ---
 
@@ -17,9 +19,10 @@ control, SMC, or helper code. Update it in the same commit that fixes or finds a
    no macOS SDK, and no SMC. So:
    - Write code against **macOS 13 APIs**: no `@Observable`; use `onChange(of:) { newValue in }`
      (the one-argument form) and `ObservableObject`/`@Published`. Check API availability yourself.
-   - Never claim a change "works". Say what you checked by reading the code, and give the user
-     the exact commands for their Mac: `ARCHS=arm64 SIGNING_IDENTITY=- ./build.sh` and then
-     `open "Fan Control.app"`.
+   - Never claim a change "works". Say what you checked by reading the code. Verification
+     happens in CI (`.github/workflows/ci.yml`: `swift test` + `build.sh` on `macos-15`) and on
+     the user's Mac when it's attached through Remote Control (Bash with `_host`):
+     `swift test`, `ARCHS=arm64 ./build.sh`, `open "Fan Control.app"`.
    - For a typecheck-only pass on a Mac:
      `swiftc -typecheck -parse-as-library Core/SMC.swift Core/Localization.swift Models/*.swift ViewModels/*.swift Views/*.swift App/FanControlApp.swift`
 3. **SMC behaviour is model-specific and largely undocumented.** Don't describe a guess as fact.
@@ -35,7 +38,7 @@ or a ZIP if `hdiutil` fails.
 
 | Env var | Default | Notes |
 |---|---|---|
-| `SIGNING_IDENTITY` | upstream author's Developer ID | **Use `-` (ad hoc) locally**; the default identity isn't ours. |
+| `SIGNING_IDENTITY` | `-` (ad hoc) | Pass a Developer ID identity for distribution. The DMG is only signed with a real identity. |
 | `ARCHS` | `arm64 x86_64` | `arm64` builds faster. |
 | `MACOS_DEPLOYMENT_TARGET` | `13.0` | This is the API floor. |
 
@@ -43,7 +46,12 @@ or a ZIP if `hdiutil` fails.
   `Models/ ViewModels/ Views/` but **lists `Core/*` files explicitly**. A new `Core/` file must be
   added to `build.sh` by hand.
 - The app is compiled with `-parse-as-library`. The helper isn't: it uses top-level code in `main.swift`.
-- Version `2.0` is hard-coded in `build.sh` (Info.plist and DMG name) and `Views/ContentView.swift`.
+- The version lives only in **`VERSION`**. `build.sh` writes it into Info.plist and the DMG name;
+  the UI reads `CFBundleShortVersionString`.
+- **Tests:** `Package.swift` exists *only* to unit-test the Foundation-only code in `Core/Control/`
+  (`swift test`, tests in `Tests/FanCoreTests/`). `build.sh` compiles `Core/Control/*.swift` into
+  the app directly. Code in `Core/Control/` must import nothing but Foundation.
+- **Localization check:** `python3 scripts/check_localization.py` (also run in CI).
 - Bundle id `com.pair.FanControl`, which is also the UserDefaults domain.
 - Dev-only `tools/thermal-load/` builds a bounded CPU and Metal stress generator (`./build.sh` in
   that folder). It's for tuning the control loop and never ships.
@@ -80,6 +88,7 @@ or a ZIP if `hdiutil` fails.
 | `Views/TempHistoryChartView.swift` | Swift Charts multi-series history with rolling window, hover inspection, min/max strip. |
 | `Views/SpinningFanView.swift` | Core Animation fan (`CABasicAnimation` on `transform.rotation.z`), speed `2·ratio^0.55` rev/s, paused while the app is inactive. **Keep it Core Animation**: SwiftUI Canvas redraws were profiled as costly. |
 | `Views/TempMetricCard.swift` | Currently unused (its cards were replaced by the chart). |
+| `Core/Control/FanMath.swift` | Pure percent ↔ RPM conversion (unit-tested). Not yet wired into the view model (Phase 1). |
 | `Core/Localization.swift` | `L10n.text` / `L10n.format` for runtime-built strings. |
 | `Localization/*.lproj` | en (dev), fr (verified), de/es/zh-Hans (unverified). |
 

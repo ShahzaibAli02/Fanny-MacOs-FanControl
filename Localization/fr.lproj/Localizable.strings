@@ -76,3 +76,4 @@
 "%@ %.0f°" = "%@ %.0f°";
 "%@ --°" = "%@ --°";
 "BAT" = "BAT";
+"Run in accessory mode" = "Exécuter en mode accessoire";

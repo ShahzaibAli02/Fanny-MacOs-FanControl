@@ -79,7 +79,6 @@ releasing to Auto before sleep.
 | P1-10 | `Views/FanControlRow.swift:336-347` | The mode picker only has tags 0 and 1. Apple Silicon can report mode 3, and then nothing is selected. Map modes through `FanMode.isAutomatic`. |
 | P1-11 | `Core/SMC.swift:392-411` | The Intel `FS!` bitmask is hand-coded for fans 0 and 1 only. Use `mask \| (1<<id)` / `mask & ~(1<<id)`. |
 | P1-12 | `Core/SMC.swift:231-263` | Signed fixed-point types (`sp78` and others) are decoded as unsigned, so negative values are wrong. Cosmetic today. |
-| P1-13 | `Localization/{en,fr,de,zh-Hans}.lproj` | The key "Run in accessory mode" is only in `es`. |
 | P1-14 | `FanViewModel.swift:636-645` | Errors from autostart (`SMAppService`) registration are swallowed. |
 | P1-15 | `Views/RulesEngineView.swift:69` | `.padding(.horizontal, 24)` is hard-coded and ignores the compact layout. |
 
@@ -103,12 +102,12 @@ releasing to Auto before sleep.
 - **P2-5 Structure.** `FanViewModel` is a 785-line god object (IPC, control law, persistence,
   settings) and isn't `@MainActor`. The control law can't be tested. Split it into
   `HelperClient`, `ThermalController` (pure), `HistoryStore`, and `Settings`.
-- **P2-6 No tests, no CI, no project file.** Add unit tests for the pure controller logic, and a
-  GitHub Actions `macos` runner that runs `build.sh` with `SIGNING_IDENTITY=-` as a compile gate.
-- **P2-7 Build and identity.** The default `SIGNING_IDENTITY` is the upstream author's certificate.
-  Version `2.0` is hard-coded in 3 places. Bundle id is `com.pair.FanControl`. There's no `.icns`;
-  the icon is loaded from a PNG at runtime. `SECURITY.md` and `.github/SECURITY.md` are still
-  unedited GitHub templates.
+- **P2-6 Test coverage.** CI and a `swift test` harness exist (Phase 0), but only `FanMath` is
+  tested so far. The control pipeline and sample validation still live in `FanViewModel` and can't
+  be tested until Phase 1 extracts them.
+- **P2-7 Build and identity.** Bundle id is `com.pair.FanControl`. There's no `.icns`; the icon is
+  loaded from a PNG at runtime. No notarization step. `SECURITY.md` and `.github/SECURITY.md` are
+  still unedited GitHub templates. (Signing default and version source were fixed in Phase 0.)
 - **P2-8 Deprecated API.** `kIOMasterPortDefault` (`Core/SMC.swift:169`) should be
   `kIOMainPortDefault`.
 - **P2-9 Stale docs and comments.** A comment says "A read occurs every 1.5 seconds"
