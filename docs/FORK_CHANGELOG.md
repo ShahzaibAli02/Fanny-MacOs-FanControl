@@ -356,9 +356,11 @@ Fixes from hardware testing on an M1 Pro MacBook Pro (macOS 27.2.1):
 - **Fan writes are serialized and coalesced** (formerly P0-4) by
   `Core/Control/FanCommandCoalescer.swift`: one helper call at a time, only the
   latest command per fan, and a reset drops pending sets so a stale set can't
-  land after it. Status is refreshed once per batch instead of after every write,
-  which cuts the helper launches during a rule ramp (up to ~4 per second and
-  82% app CPU were seen before).
+  land after it. Writes no longer trigger a status refresh: each refresh re-ran
+  the rules, which during a ramp queued another sub-percent step, so writes fed
+  back into themselves (up to 387 helper calls per minute were measured). Rules
+  now run once per one-second poll, so a ramp writes each fan at most once per
+  second and a steady command writes nothing.
 
 ## Known limitations and proposed follow-up
 

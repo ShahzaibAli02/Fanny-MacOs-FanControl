@@ -344,14 +344,15 @@ class FanViewModel: ObservableObject {
         }
     }
 
-    /// Runs queued fan writes one at a time on a serial queue. Status is refreshed once when
-    /// the queue empties rather than after every write, which halves the helper launches
-    /// during a rule ramp.
+    /// Runs queued fan writes one at a time on a serial queue.
+    ///
+    /// It deliberately does **not** refresh status when the queue empties: a refresh runs
+    /// `evaluateRules`, which during a ramp computes a fresh sub-percent step and queues
+    /// another write, so writes fed back into themselves as fast as the helper could run
+    /// (387 per minute were measured). The one-second poll shows the result instead, so a
+    /// rule ramp writes each fan at most once per poll.
     private func runNextFanCommand() {
-        guard let command = fanCommands.next() else {
-            updateStatus()
-            return
-        }
+        guard let command = fanCommands.next() else { return }
         let path = helperPath
         fanCommandQueue.async {
             let task = Process()

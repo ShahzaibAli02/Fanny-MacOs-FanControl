@@ -169,7 +169,9 @@ Renaming a key loses user data, so migrate it instead.
    the command ramps below 0.5%, call `resetAll()` to hand control back to macOS.
 8. Every fan write (`setFanMode`, `resetAll`) goes through `FanCommandCoalescer`: one helper call
    at a time on a serial queue, only the latest pending command per fan, a `reset` drops pending
-   sets, and status is refreshed once when the queue empties.
+   sets. Writes never trigger a status refresh themselves: a refresh re-runs `evaluateRules`,
+   which during a ramp queues another sub-percent step, so they fed back into each other
+   (387 writes/min were measured). Rules are evaluated once per one-second poll.
 
 ## 5. Safety invariants (must always hold — PRs are reviewed against these)
 
