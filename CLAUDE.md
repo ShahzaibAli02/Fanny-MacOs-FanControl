@@ -22,7 +22,7 @@ phase status current.
      `chartXSelection`, and `.contentTransition(.numericText())` are all allowed. Anything newer
      (e.g. macOS 26 `glassEffect`) needs `if #available`. Check API availability yourself.
    - Never claim a change "works". Say what you checked by reading the code. Verification
-     happens in CI (`.github/workflows/ci.yml`: `swift test` + `build.sh` on `macos-15`) and on
+     happens in CI (`.github/workflows/ci.yml`: `swift test` + `build.sh` on `macos-15-intel`, cross-compiling arm64) and on
      the user's Mac when it's attached through Remote Control (Bash with `_host`):
      `swift test`, `ARCHS=arm64 ./build.sh`, `open "Fan Control.app"`.
    - For a typecheck-only pass on a Mac:

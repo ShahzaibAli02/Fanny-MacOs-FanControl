@@ -9,10 +9,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Hosted macOS arm64 runners kept cancelling jobs for capacity ("not acquired by Runner"),
+# so CI runs on the Intel image. The build job still cross-compiles the arm64 app; arm64
+# runs are checked on hardware (CLAUDE.md §8).
 jobs:
   test:
     name: Unit tests
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Swift version
@@ -22,7 +25,7 @@ jobs:
 
   build:
     name: Build app (arm64, ad hoc)
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Localization consistency
