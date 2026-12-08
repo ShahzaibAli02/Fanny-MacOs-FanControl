@@ -80,6 +80,7 @@ releasing to Auto before sleep.
 | P1-12 | `Core/SMC.swift:231-263` | Signed fixed-point types (`sp78` and others) are decoded as unsigned, so negative values are wrong. Cosmetic today. |
 | P1-14 | `FanViewModel.swift:636-645` | Errors from autostart (`SMAppService`) registration are swallowed. |
 | P1-15 | `Views/RulesEngineView.swift:69` | `.padding(.horizontal, 24)` is hard-coded and ignores the compact layout. |
+| P1-16 | `FanViewModel.swift:475-476`, `evaluateRules` | **Threshold rules hunt when the temperature idles near the threshold.** Cooling hysteresis is measured from the last *peak*, not from the rule's threshold. Seen on an M1 Pro (macOS 27.2.1) with "CPU ≥ 50 °C → 80%" while the CPU read 46–51 °C (the max of ~15 noisy keys): a 51→46 dip releases the rule, the command falls at the fall rate, the next ≥50 reading re-arms it, and the fans cycled between about 58% and 80% every 15–30 s. Fix: latch each threshold rule, on at ≥ threshold and off only at ≤ threshold − hysteresis, in the pure control code with unit tests. |
 
 ## UI
 
