@@ -88,8 +88,9 @@ to the sources.
 | `Models/FanJSON.swift` | `FanJSON`, `SystemStatusJSON`. |
 | `Core/Control/TriggerRule.swift` | `TriggerRule` (threshold or curve; tolerant `Decodable`; persisted as `triggerRules`). |
 | `Core/Control/RuleController.swift` | The rules → command pipeline below: `ResponseSettings`, `RuleEvaluator`, `RuleController.evaluate` → `RuleCommand` (unit-tested). |
-| `Models/TempRecord.swift` | History sample: cpu, gpu, battery, and `fanTargetPercent` (highest across fans). |
-| `ViewModels/FanViewModel.swift` | Everything else: auth check and AppleScript authorize, 1 s poll (`.common` run-loop mode), sample validation, control owner (§4), control pipeline (§4), write results and errors, sleep/wake, sensor watchdog, termination, history (30 s samples kept for 24 h, in UserDefaults), menu bar title, autostart (`SMAppService.mainApp`), activation policy. |
+| `Core/Control/TempRecord.swift` | History sample: cpu, gpu, battery, and `fanTargetPercent` (highest across fans). |
+| `Core/Control/HistoryStore.swift` | History file `~/Library/Application Support/<bundle id>/history.json` (atomic background writes), one-time migration from the `tempHistory` key, sample cleaning on load (unit-tested). |
+| `ViewModels/FanViewModel.swift` | Everything else: auth check and AppleScript authorize, 1 s poll (`.common` run-loop mode), sample validation, control owner (§4), control pipeline (§4), write results and errors, sleep/wake, sensor watchdog, termination, history (30 s samples kept for 24 h, through `HistoryStore`), menu bar title, autostart (`SMAppService.mainApp`), activation policy. |
 | `Views/ContentView.swift` | Layout: header with owner pill → banners → history chart → auth card → fan rows (or "no fans") → rules → app settings. Compact layout below 900 pt height. Holds `WindowAccessor` and `MainWindowDelegate`; closing the window hides it. |
 | `Views/FanControlRow.swift` | One fan: spinning indicator, RPM, Auto/Manual picker, slider (50 RPM steps), presets. |
 | `Views/RulesEngineView.swift` | Rules list and the "Fan response" tuning sliders. |
@@ -117,7 +118,7 @@ KNOWN_ISSUES P2-10).
 **Persisted UserDefaults keys:** `triggerRules`, `isRulesEngineEnabled`,
 `maximumCommandRiseRatePercentPerSecond`, `maximumCommandFallRatePercentPerSecond`,
 `coolingTemperatureHysteresis`, `minimumCommandChangePercent`, `coolingConfirmationSeconds`,
-`tempHistory`, `runInAccessoryMode`, `menuBarShows{FanSpeed,CPUTemp,GPUTemp,BatteryTemp}`,
+`tempHistory` (legacy: migrated to `history.json` and removed), `runInAccessoryMode`, `menuBarShows{FanSpeed,CPUTemp,GPUTemp,BatteryTemp}`,
 `temperatureHistoryDisplayWindow`, `show{CPU,GPU,Battery,FanTarget}History`,
 `triggerRulesUnreadableBackup` (written only when saved rules can't be decoded).
 Renaming a key loses user data, so migrate it instead.

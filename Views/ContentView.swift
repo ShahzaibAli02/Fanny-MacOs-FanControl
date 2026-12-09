@@ -71,6 +71,7 @@ struct ContentView: View {
                         .padding(.horizontal, horizontalPadding)
 
                     TempHistoryChartView(history: viewModel.tempHistory, compactLayout: compactLayout)
+                        .equatable()
                         .padding(.horizontal, horizontalPadding)
                         .frame(maxWidth: .infinity)
                     
