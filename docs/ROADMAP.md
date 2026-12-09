@@ -5,7 +5,8 @@
 stays as a fallback until the daemon is verified on hardware, so the App Sandbox (A.3) waits; no
 mockup was published before the redesign (user's choice). Owner transitions moved into the tested
 `ControlOwnership`; the full split into `@Observable` models was not done. Hardware verification
-waits until the end (user's choice). Phase 6 is next.
+waits until the end (user's choice). Phase 6 docs are done (README, CHANGELOG, SECURITY,
+release notes); the tag, notarized DMG and GitHub release wait for the hardware run.
 
 ## Context
 A full code review (now in `CLAUDE.md` and `docs/KNOWN_ISSUES.md`, merged in PR #1) found 6 P0
@@ -267,7 +268,7 @@ need the user's Mac. Differences from the plan below:
 
 ## Phase 6: release polish (low)
 - Rewrite the README to match reality: install, daemon approval, safety behaviour.
-- Rename FORK_CHANGELOG to `CHANGELOG.md` and add an entry for each phase.
+- Add a root `CHANGELOG.md` with a 3.0.0 entry. *(Done; `docs/FORK_CHANGELOG.md` stays as the upstream handoff record, unchanged.)*
 - Replace both SECURITY.md templates with a real policy covering the daemon threat model.
 - Have Sonnet translate the new strings, and mark them unverified.
 - Tag `v3.0.0`, build and notarize the DMG, and draft a GitHub release with notes.
