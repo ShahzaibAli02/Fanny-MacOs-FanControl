@@ -79,7 +79,14 @@ struct TriggerRule: Identifiable, Codable, Hashable {
         // a value that still doesn't match keeps the rule but disables it, so a rule the app
         // can't understand never forces the fans.
         var isUnderstood = true
-        let sensorName = try? container.decodeIfPresent(String.self, forKey: .sensor)
+        let sensorName: String?
+        do {
+            sensorName = try container.decodeIfPresent(String.self, forKey: .sensor)
+        } catch {
+            // Present but not a string (e.g. a number or object): not understood.
+            sensorName = nil
+            isUnderstood = false
+        }
         if let sensorName {
             if let match = SensorType.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(sensorName) == .orderedSame }) {
                 sensor = match
@@ -92,7 +99,14 @@ struct TriggerRule: Identifiable, Codable, Hashable {
         }
         thresholdTemp = try container.decodeIfPresent(Double.self, forKey: .thresholdTemp) ?? 45.0
         targetSpeedPercent = try container.decodeIfPresent(Double.self, forKey: .targetSpeedPercent) ?? 50.0
-        let ruleTypeName = try? container.decodeIfPresent(String.self, forKey: .ruleType)
+        let ruleTypeName: String?
+        do {
+            ruleTypeName = try container.decodeIfPresent(String.self, forKey: .ruleType)
+        } catch {
+            // Present but not a string (e.g. a number or object): not understood.
+            ruleTypeName = nil
+            isUnderstood = false
+        }
         if let ruleTypeName {
             if let match = RuleType.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(ruleTypeName) == .orderedSame }) {
                 ruleType = match
