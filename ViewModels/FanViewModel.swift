@@ -761,10 +761,16 @@ class FanViewModel: ObservableObject {
     
     func loadRules() {
         isRulesEngineEnabled = UserDefaults.standard.bool(forKey: "isRulesEngineEnabled")
-        if let data = UserDefaults.standard.data(forKey: "triggerRules"),
-           let decoded = try? JSONDecoder().decode([TriggerRule].self, from: data) {
+        let savedRules = UserDefaults.standard.data(forKey: "triggerRules")
+        if let savedRules, let decoded = try? JSONDecoder().decode([TriggerRule].self, from: savedRules) {
             self.rules = decoded
         } else {
+            // Setting the defaults below saves over `triggerRules`. Keep data this version
+            // can't read, so a format problem never silently deletes the user's rules.
+            if let savedRules {
+                UserDefaults.standard.set(savedRules, forKey: "triggerRulesUnreadableBackup")
+                FileHandle.standardError.write(Data("Fan Control: saved rules unreadable; kept in triggerRulesUnreadableBackup\n".utf8))
+            }
             self.rules = [
                 TriggerRule(isEnabled: false, sensor: .cpu, thresholdTemp: 75.0, targetSpeedPercent: 80.0),
                 TriggerRule(isEnabled: false, sensor: .battery, thresholdTemp: 40.0, targetSpeedPercent: 60.0)
