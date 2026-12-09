@@ -26,7 +26,7 @@ Hardware run on an M1 Pro (MacBookPro18,3, macOS 27.2.1), 2026-12-09: quit relea
 about 1 s after the app exited; after `kill -9` the next launch released them within 1 s. SIGTERM
 released the fans but then hung the app, because `terminate` was called from a main-queue block
 that the `.terminateLater` wait couldn't leave. It now goes through `RunLoop.main.perform`
-*(fix not yet re-tested on hardware)*.
+(re-tested on the M1 Pro: fans released and the app exited in about 1 s).
 
 ### P0-6. Release before sleep is unverified (hypothesis)
 `systemWillSleep` queues a `reset` when the app may be forcing fans, and `systemDidWake` resets
