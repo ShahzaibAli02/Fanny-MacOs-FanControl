@@ -59,7 +59,6 @@ The target phase is in brackets.
 | UI-13 | `ContentView` header with `HiddenTitleBarWindowStyle` | The compact header may overlap the traffic-light buttons. **(hypothesis)** [Phase 5] |
 | UI-14 | All views | No accessibility labels or values anywhere. Plain-style preset buttons have no focus ring, and text shrinks to about 6 pt. [Phase 5] |
 | UI-16 | `TempHistoryChartView` "Now" row | Shows "Fan target 0.0%" while fans are forced, until the first 30 s history sample. Use the live value. [Phase 5] |
-| UI-15 | `FanViewModel.rules` `didSet` | Every tick of a rule slider re-encodes all rules and writes them to UserDefaults. Debounce the save. [Phase 4] |
 
 ## P2: security, architecture, performance, hygiene
 
@@ -72,19 +71,13 @@ The target phase is in brackets.
   watchdog (fixes P0-1).
 - **P2-2 Cost.** One process spawn plus `IOServiceOpen` every second. A daemon with a long-lived
   connection removes it.
-- **P2-3 History persistence.** The whole 24 h array (up to 2,880 records) is JSON-encoded into
-  UserDefaults every 30 s (`FanViewModel.swift:770-774`). Move it to Application Support, appending
-  or as a ring buffer.
-- **P2-4 Chart cost.** The view model publishes on every poll, so the chart rebuilds every point
-  each second, although history only changes every 30 s. A `DateFormatter` is also created on every
-  access (`TempHistoryChartView.swift:71-77`).
-- **P2-5 Structure.** `FanViewModel` is a 1,000-line god object (IPC, control law, persistence,
-  settings) and isn't `@MainActor`. The control law can't be tested. Split it into
-  `HelperClient`, `ThermalController` (pure), `HistoryStore`, and `Settings`.
-- **P2-6 Test coverage.** `swift test` covers `FanMath`, `ThresholdLatch`, the write coalescer,
-  `HelperProcess`, `TemperatureFilter`, `SensorWatchdog` and SMC value decoding. The rest of the
-  control pipeline (rule evaluation, deadband, slew limiter) and the ownership logic still live in
-  `FanViewModel` and can't be tested until Phase 1 and Phase 4 extract them.
+- **P2-5 Structure.** `FanViewModel` is still a ~950-line object (IPC, ownership, sleep and
+  termination, settings) and isn't `@MainActor`. The rules pipeline (`RuleController`) and history
+  storage (`HistoryStore`) are now separate; ownership and settings remain to be split out.
+- **P2-6 Test coverage.** `swift test` covers the rules pipeline, rule decoding, history storage,
+  `FanMath`, `ThresholdLatch`, the write coalescer, `HelperProcess`, `TemperatureFilter`,
+  `SensorWatchdog` and SMC value decoding. The ownership logic (manual vs rules vs system, sleep,
+  watchdog release) still lives in `FanViewModel` and can't be tested yet.
 - **P2-7 Build and identity.** Bundle id is `com.pair.FanControl`. There's no `.icns`; the icon is
   loaded from a PNG at runtime. No notarization step. `SECURITY.md` and `.github/SECURITY.md` are
   still unedited GitHub templates. (Signing default and version source were fixed in Phase 0.)

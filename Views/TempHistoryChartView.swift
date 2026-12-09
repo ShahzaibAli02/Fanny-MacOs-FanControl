@@ -1,7 +1,17 @@
 import SwiftUI
 import Charts
 
-struct TempHistoryChartView: View {
+/// Equatable so SwiftUI skips this view while only the live values change: the history only
+/// changes every 30 s, but the view model publishes every second (P2-4). The rolling window
+/// therefore advances with each new 30 s sample.
+struct TempHistoryChartView: View, Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.compactLayout == rhs.compactLayout
+            && lhs.history.count == rhs.history.count
+            && lhs.history.first?.id == rhs.history.first?.id
+            && lhs.history.last?.id == rhs.history.last?.id
+    }
+
     private let summaryLabelWidth: CGFloat = 48
 
     enum ChartSeries: Hashable {
@@ -68,12 +78,20 @@ struct TempHistoryChartView: View {
         return sensors
     }
 
-    private var timeFormatter: DateFormatter {
+    // Built once: a DateFormatter is costly to create, and this is read on every redraw (P2-4).
+    private static let timeOnlyFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate(
-            selectedTimeWindow == .twentyFourHours ? "MMM d HH:mm" : "HH:mm"
-        )
+        formatter.setLocalizedDateFormatFromTemplate("HH:mm")
         return formatter
+    }()
+    private static let dateAndTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMM d HH:mm")
+        return formatter
+    }()
+
+    private var timeFormatter: DateFormatter {
+        selectedTimeWindow == .twentyFourHours ? Self.dateAndTimeFormatter : Self.timeOnlyFormatter
     }
 
     private func sensorName(_ sensor: TriggerRule.SensorType) -> String {

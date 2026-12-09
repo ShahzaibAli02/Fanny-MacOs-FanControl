@@ -12,6 +12,11 @@ class FanViewModel: ObservableObject {
     
     private var lastHistoryRecordTime: Date? = nil
     private let historyRetentionInterval: TimeInterval = 24 * 60 * 60
+    private let historyStore = HistoryStore(
+        fileURL: HistoryStore.defaultFileURL(bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.pair.FanControl")
+    )
+    /// Rule edits are saved 0.5 s after the last change, not on every slider tick (UI-15).
+    private var pendingRulesSave: DispatchWorkItem? = nil
     
     @Published var isAuthorized: Bool = false
     @Published var linkedFans: Bool = false
@@ -97,7 +102,7 @@ class FanViewModel: ObservableObject {
     
     @Published var rules: [TriggerRule] = [] {
         didSet {
-            saveRules()
+            scheduleRulesSave()
         }
     }
     @Published var isRulesEngineEnabled: Bool = false {
@@ -501,6 +506,7 @@ class FanViewModel: ObservableObject {
     /// The caller must also apply its own time limit.
     func prepareForTermination(completion: @escaping () -> Void) -> Bool {
         isTerminating = true
+        flushPendingSaves()
         timer?.invalidate()
         timer = nil
         guard isAuthorized, fansMayBeForced else { return false }
@@ -736,6 +742,16 @@ class FanViewModel: ObservableObject {
         }
     }
 
+    private func scheduleRulesSave() {
+        pendingRulesSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.pendingRulesSave = nil
+            self?.saveRules()
+        }
+        pendingRulesSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
     func saveRules() {
         if let encoded = try? JSONEncoder().encode(rules) {
             UserDefaults.standard.set(encoded, forKey: "triggerRules")
@@ -861,31 +877,6 @@ class FanViewModel: ObservableObject {
     // MARK: - Temperature History Management
     /// Drops stored samples the live filter would have rejected (out of bounds, or an
     /// unconfirmed large fall), using the same `TemperatureFilter` so history can't latch.
-    private func cleanHistory(_ records: [TempRecord]) -> [TempRecord] {
-        var cpuFilter = TemperatureFilter.dieTemperature()
-        var gpuFilter = TemperatureFilter.dieTemperature()
-        var batteryFilter = TemperatureFilter.batteryTemperature()
-
-        func clean(_ candidate: Double?, _ filter: inout TemperatureFilter) -> Double? {
-            guard let candidate else { return nil }
-            return filter.accept(candidate) == candidate ? candidate : nil
-        }
-
-        return records.map { record in
-            let fanTargetPercent = record.fanTargetPercent.flatMap { candidate in
-                candidate.isFinite && (0.0...100.0).contains(candidate) ? candidate : nil
-            }
-            return TempRecord(
-                id: record.id,
-                timestamp: record.timestamp,
-                cpu: clean(record.cpu, &cpuFilter),
-                gpu: clean(record.gpu, &gpuFilter),
-                battery: clean(record.battery, &batteryFilter),
-                fanTargetPercent: fanTargetPercent
-            )
-        }
-    }
-
     private func recordHistoryIfNeeded() {
         let now = Date()
         
@@ -930,18 +921,22 @@ class FanViewModel: ObservableObject {
     }
     
     private func saveHistory() {
-        if let encoded = try? JSONEncoder().encode(tempHistory) {
-            UserDefaults.standard.set(encoded, forKey: "tempHistory")
-        }
+        historyStore.save(tempHistory)
     }
-    
+
     private func loadHistory() {
-        if let data = UserDefaults.standard.data(forKey: "tempHistory"),
-           let decoded = try? JSONDecoder().decode([TempRecord].self, from: data) {
-            let cutoff = Date().addingTimeInterval(-historyRetentionInterval)
-            self.tempHistory = cleanHistory(decoded).filter { $0.timestamp >= cutoff }
-            self.lastHistoryRecordTime = self.tempHistory.last?.timestamp
-            saveHistory()
+        let stored = historyStore.load(migratingFrom: .standard)
+        tempHistory = HistoryStore.cleaned(stored, retention: historyRetentionInterval, now: Date())
+        lastHistoryRecordTime = tempHistory.last?.timestamp
+    }
+
+    /// Writes pending rule and history saves before the app quits.
+    func flushPendingSaves() {
+        if pendingRulesSave != nil {
+            pendingRulesSave?.cancel()
+            pendingRulesSave = nil
+            saveRules()
         }
+        historyStore.flush()
     }
 }
