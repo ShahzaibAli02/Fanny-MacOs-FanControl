@@ -26,7 +26,7 @@ phase status current.
      the user's Mac when it's attached through Remote Control (Bash with `_host`):
      `swift test`, `ARCHS=arm64 ./build.sh`, `open "Fan Control.app"`.
    - For a typecheck-only pass on a Mac:
-     `swiftc -typecheck -parse-as-library Core/SMC.swift Core/Localization.swift Core/Control/*.swift Models/*.swift ViewModels/*.swift Views/*.swift App/FanControlApp.swift`
+     `swiftc -typecheck -parse-as-library Core/SMC.swift Core/Localization.swift Core/Control/*.swift Shared/StatusModels.swift Shared/FanControlXPC.swift ViewModels/*.swift Views/*.swift App/FanControlApp.swift`
 3. **SMC behaviour is model-specific and largely undocumented.** Don't describe a guess as fact.
    Mark it as *hypothesis — needs hardware verification* and say which Mac or chip would confirm it.
 4. **Don't claim to reproduce Apple's fan curve.** Apple's thermal policy and fan-to-zone mapping
@@ -47,8 +47,10 @@ to the sources.
 | `ARCHS` | `arm64 x86_64` | `arm64` builds faster. |
 | `MACOS_DEPLOYMENT_TARGET` | `14.0` | This is the API floor (also `Package.swift`, README). |
 
-- Source lists: `HELPER_SOURCES` = `Core/SMC.swift Core/Control/SMCValueDecoding.swift Helper/main.swift`. `APP_SOURCES` globs
-  `Models/ ViewModels/ Views/` but **lists `Core/*` files explicitly**. A new `Core/` file must be
+- Source lists: `HELPER_SOURCES` = SMC, `SMCValueDecoding`, `Shared/StatusModels.swift`, `Shared/SMCService.swift`,
+  `Helper/main.swift`. `DAEMON_SOURCES` = SMC, `SMCValueDecoding`, `Shared/*`, `Daemon/main.swift`.
+  `APP_SOURCES` globs `ViewModels/ Views/ Core/Control/` but **lists `Core/*` and `Shared/*` files
+  explicitly** (the app doesn't compile `SMCService`). A new `Core/` or `Shared/` file must be
   added to `build.sh` by hand.
 - The app is compiled with `-parse-as-library`. The helper isn't: it uses top-level code in `main.swift`.
 - The version lives only in **`VERSION`**. `build.sh` writes it into Info.plist and the DMG name;
@@ -66,15 +68,16 @@ to the sources.
 ```
 ┌──────────────── Fan Control.app (user, hardened runtime) ────────────────┐
 │ App/FanControlApp.swift   AppDelegate (owns FanViewModel), scenes        │
-│ ViewModels/FanViewModel   polling, rules engine, persistence, IPC        │
+│ ViewModels/FanViewModel   polling, ownership, persistence                │
+│ ViewModels/FanBackend     DaemonBackend (XPC) | SetuidHelperBackend      │
 │ Views/*                   SwiftUI + one Core Animation NSView            │
-└───────────────┬──────────────────────────────────────────────────────────┘
-                │ Process() spawn per call — every 1 s for `get`
-                ▼
-   Contents/MacOS/smc-helper   (setuid root after "Authorize": chown root:wheel; chmod u+s)
-     get                    → one JSON line on stdout (SystemStatusJSON)
-     set <fan> <0|1> [rpm]  → "SUCCESS:/ERROR:" text, exit 1 on error
-     reset                  → all fans auto (+ Ftst=0 on Apple Silicon)
+└──────┬─────────────────────────────────────────────────┬─────────────────┘
+       │ XPC (approved daemon; lease renewed every poll)  │ Process() per call (fallback)
+       ▼                                                  ▼
+ Contents/MacOS/fancontrold (root, launchd,      Contents/MacOS/smc-helper (setuid root
+ SMAppService.daemon; resets on start, on         after "Authorize"): get → JSON line,
+ lease expiry after 5 s, on disconnect)           set/reset → "SUCCESS:/ERROR:" line
+       └──────────────── Shared/SMCService ───────────────┘
                 │ IOConnectCallStructMethod(selector 2)
                 ▼
             AppleSMC (IOKit user client)
@@ -84,20 +87,25 @@ to the sources.
 |---|---|
 | `App/FanControlApp.swift` | `AppDelegate`: owns `FanViewModel`, applies the activation policy before launch, releases the fans on quit/SIGTERM/SIGINT/SIGHUP (`.terminateLater`, 20 s limit). `WindowGroup(id: "main")`, and the `MenuBarExtra` menu and label as separate observed views. |
 | `Core/SMC.swift` | Low-level SMC driver; **compiled into both binaries**. Reads/writes keys, runs the Intel `FS!` and Apple Silicon `Ftst` sequences. `getValue(_:allowZero:)` treats an all-zero payload as missing unless `allowZero` (fan count, RPMs) or a mode key. Based on exelban/Stats. |
-| `Helper/main.swift` | CLI. Validates `fanId < min(FNum, 10)` and `speed > 0`. A missing or zero `FNum` reports `"fans":[]` with temperatures (fanless Macs). Picks temps: **CPU = max** valid of its key list, **GPU/battery = first** valid. **Redeclares `FanJSON`/`SystemStatusJSON`; keep it in sync with `Models/FanJSON.swift`.** |
-| `Models/FanJSON.swift` | `FanJSON`, `SystemStatusJSON`. |
+| `Shared/StatusModels.swift` | `FanJSON`, `SystemStatusJSON`: the one definition for app, helper and daemon. |
+| `Shared/SMCService.swift` | Privileged operations shared by helper and daemon: status (CPU = **max** valid key, GPU/battery = **first** valid, fanless → `"fans":[]`), `setFan` (validates `fanId < min(FNum, 10)`, mode 0/1, `rpm > 0`), `reset`. |
+| `Shared/FanControlXPC.swift` | Daemon label `com.pair.FanControl.daemon`, lease constants (renew ≤ 2 s, max 5 s), `FanControlDaemonProtocol`. |
+| `Daemon/main.swift` | `fancontrold`: XPC listener with the client code-signing requirement from its embedded Info.plist (`FCClientRequirement`, from `TEAM_ID` in `build.sh`), serial SMC queue, lease timer, reset on start, on lease expiry and on client disconnect. |
+| `Helper/main.swift` | Legacy setuid CLI over `SMCService` (`get`/`set`/`reset`). Fallback until the daemon is verified on hardware. |
+| `ViewModels/FanBackend.swift` | `FanBackend` protocol; `DaemonBackend` (XPC with time limits, `SMAppService.daemon`) and `SetuidHelperBackend` (`HelperProcess`). |
 | `Core/Control/TriggerRule.swift` | `TriggerRule` (threshold or curve; tolerant `Decodable`; persisted as `triggerRules`). |
 | `Core/Control/RuleController.swift` | The rules → command pipeline below: `ResponseSettings`, `RuleEvaluator`, `RuleController.evaluate` → `RuleCommand` (unit-tested). |
 | `Core/Control/TempRecord.swift` | History sample: cpu, gpu, battery, and `fanTargetPercent` (highest across fans). |
 | `Core/Control/HistoryStore.swift` | History file `~/Library/Application Support/<bundle id>/history.json` (atomic background writes), one-time migration from the `tempHistory` key, sample cleaning on load (unit-tested). |
-| `ViewModels/FanViewModel.swift` | Everything else: auth check and AppleScript authorize, 1 s poll (`.common` run-loop mode), sample validation, control owner (§4), control pipeline (§4), write results and errors, sleep/wake, sensor watchdog, termination, history (30 s samples kept for 24 h, through `HistoryStore`), menu bar title, autostart (`SMAppService.mainApp`), activation policy. |
-| `Views/ContentView.swift` | Layout: header with owner pill → banners → history chart → auth card → fan rows (or "no fans") → rules → app settings. Compact layout below 900 pt height. Holds `WindowAccessor` and `MainWindowDelegate`; closing the window hides it. |
-| `Views/FanControlRow.swift` | One fan: spinning indicator, RPM, Auto/Manual picker, slider (50 RPM steps), presets. |
+| `ViewModels/FanViewModel.swift` | Everything else: backend choice (daemon if enabled, else authorized helper), daemon registration and the AppleScript fallback, lease renewal, 1 s poll (`.common` run-loop mode), sample validation, control owner (§4), control pipeline (§4), write results and errors, sleep/wake, sensor watchdog, termination, history (30 s samples kept for 24 h, through `HistoryStore`), menu bar title, autostart (`SMAppService.mainApp`), activation policy. |
+| `Views/Theme.swift` | Design tokens: spacing, radii, sensor/fan/owner colors, thermal scale, `.card()` (material, Liquid Glass on macOS 26 when built with Swift ≥ 6.2), `TemperatureText` (locale unit and format). |
+| `Views/ContentView.swift` | Layout: owner pill + live temperatures → banners → auth card → fan cards (adaptive grid, or "no fans") → history chart → rules → Reset. Compact below 900 pt height. Settings in the toolbar. Holds `WindowAccessor` and `MainWindowDelegate`; closing the window hides it. |
+| `Views/FanCard.swift` | One fan: speed ring gauge around the spinning fan, RPM, Auto/Manual picker, slider (50 RPM steps), presets. |
+| `Views/SettingsView.swift` | Settings scene: General (login, accessory mode, menu bar label, version) and Fan response (tuning). |
 | `Views/RulesEngineView.swift` | Rules list and the "Fan response" tuning sliders. |
 | `Views/ControlStatusViews.swift` | Owner pill (with write progress and stale-data warning), error and notice banners, fanless state. |
 | `Views/TempHistoryChartView.swift` | Swift Charts multi-series history with rolling window, hover inspection, min/max strip. |
 | `Views/SpinningFanView.swift` | Core Animation fan (`CABasicAnimation` on `transform.rotation.z`), speed `2·ratio^0.55` rev/s, paused while the app is inactive. **Keep it Core Animation**: SwiftUI Canvas redraws were profiled as costly. |
-| `Views/TempMetricCard.swift` | Currently unused (its cards were replaced by the chart). |
 | `Core/Control/FanMath.swift` | Pure percent ↔ RPM conversion, including the linked-fan mapping (unit-tested). |
 | `Core/Control/ThresholdLatch.swift` | On/off state of threshold rules with hysteresis around the threshold (unit-tested). |
 | `Core/Control/FanCommandCoalescer.swift` | Serial fan-write queue state: latest command per fan, `reset` drops pending sets (unit-tested). |
@@ -111,8 +119,8 @@ to the sources.
 
 **Security posture today:** the app and helper are signed with hardened runtime only. The app is
 **not App-Sandboxed** (there's no entitlements file), and nothing runs in the kernel: there's no
-kext, only the existing AppleSMC IOKit user client. The App Sandbox can't be enabled with the setuid
-helper design; it arrives with the Phase 3 daemon (see `docs/ROADMAP.md` Amendment A.3,
+kext, only the existing AppleSMC IOKit user client. The App Sandbox can't be enabled while the setuid
+helper fallback exists; it follows once the Phase 3 daemon is verified and the helper removed (see `docs/ROADMAP.md` Amendment A.3,
 KNOWN_ISSUES P2-10).
 
 **Persisted UserDefaults keys:** `triggerRules`, `isRulesEngineEnabled`,
@@ -214,7 +222,7 @@ Renaming a key loses user data, so migrate it instead.
 
 1. **Control returns to macOS** on: user reset, rules engine disabled or cleared, app quit,
    app crash or kill, helper failure, sustained sensor loss, and sleep. *(A crash or `kill -9`
-   is only handled at the next launch until the Phase 3 daemon; release before sleep is
+   is only handled at the next launch unless the Phase 3 daemon is approved (unverified on hardware); release before sleep is
    unverified on hardware. See P0 in KNOWN_ISSUES.)*
 2. **Heat responses are never delayed.** Smoothing applies only to cooling or acoustics. A rise
    must reach the controller within one poll.
@@ -232,10 +240,9 @@ Renaming a key loses user data, so migrate it instead.
 
 ## 6. Design direction ("beautiful")
 
-The current UI works but is ad hoc: dark mode is forced, there are ~12 raw font sizes, 7 accent
+Phase 5 replaced the original ad hoc UI (forced dark mode, ~12 raw font sizes, 7 accent
 hues with overlapping meanings (purple means GPU *and* rules), and tiny text: 8–10 pt, shrunk to
-about 6 pt by `minimumScaleFactor`. (Gray-on-dark contrast is about 5.6:1, which passes; the problem
-is size.) The UI defect list is the "UI" section of `docs/KNOWN_ISSUES.md`.
+about 6 pt by `minimumScaleFactor`). Keep new UI on the tokens in `Views/Theme.swift`. The UI defect list is the "UI" section of `docs/KNOWN_ISSUES.md`.
 Target a **native, calm, instrument-panel** look:
 
 - **Native first.** Follow the macOS HIG: system materials (`.regularMaterial`), semantic colors

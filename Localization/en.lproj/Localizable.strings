@@ -52,7 +52,7 @@
 "Rise command rate" = "Rise command rate";
 "Select one or more series to display their history." = "Select one or more series to display their history.";
 "Set speed to" = "Set speed to";
-"Shared scale: temperature in °C; blue fan target in % (limited to 100%)." = "Shared scale: temperature in °C; blue fan target in % (limited to 100%).";
+"Shared scale: temperature in °C, and the fan target in % (limited to 100%)." = "Shared scale: temperature in °C, and the fan target in % (limited to 100%).";
 "Show %@ temperature in the graph" = "Show %@ temperature in the graph";
 "Show the highest requested fan speed as a percentage" = "Show the highest requested fan speed as a percentage";
 "SMC (System Management Controller) fan modification requires root privileges. A local helper tool is bundled to perform these actions safely. Click below to authorize it (requires administrator password once)." = "SMC (System Management Controller) fan modification requires root privileges. A local helper tool is bundled to perform these actions safely. Click below to authorize it (requires administrator password once).";
@@ -95,3 +95,18 @@
 "Rules paused while you control the fans manually." = "Rules paused while you control the fans manually.";
 "Couldn’t change Open at Login: %@" = "Couldn’t change Open at Login: %@";
 "Allow Fan Control in System Settings › General › Login Items." = "Allow Fan Control in System Settings › General › Login Items.";
+
+/* Phase 3–5: daemon, redesign, Settings window */
+"Enabled" = "Enabled";
+"Sensor" = "Sensor";
+"Rule type" = "Rule type";
+"Delete" = "Delete";
+"Fall command rate" = "Fall command rate";
+"Mode" = "Mode";
+"RPM" = "RPM";
+"Settings" = "Settings";
+"General" = "General";
+"Version" = "Version";
+"20%" = "20%";
+"50%" = "50%";
+"80%" = "80%";

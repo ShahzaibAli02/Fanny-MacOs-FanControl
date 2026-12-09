@@ -208,14 +208,16 @@ class FanViewModel: ObservableObject {
     private static let syncedFolderAuthorizationMessage =
         "Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service."
 
-    var helperPath: String {
-        let bundleHelper = Bundle.main.bundlePath + "/Contents/MacOS/smc-helper"
-        if FileManager.default.fileExists(atPath: bundleHelper) {
-            return bundleHelper
-        }
-        return FileManager.default.currentDirectoryPath + "/smc-helper"
-    }
-    
+    /// The privileged side in use: the daemon once approved, else the setuid helper once
+    /// authorized, else nil (read-only: nothing can be forced).
+    private(set) var backend: FanBackend? = nil
+    private let daemonBackend = DaemonBackend()
+    /// Registration state of the Phase 3 daemon, shown by the authorization card.
+    @Published private(set) var daemonStatus: SMAppService.Status = .notRegistered
+    private var authorizationCheckCountdown = 0
+    /// Set while a lease renewal is in flight, so a slow daemon doesn't stack calls.
+    private var isRenewingLease = false
+
     init() {
         checkAuthorization()
         loadRules()
@@ -229,32 +231,61 @@ class FanViewModel: ObservableObject {
         workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
     }
     
+    /// Picks the backend: the daemon when it is enabled, otherwise the setuid helper when it
+    /// is authorized. Cheap; runs at launch and every few seconds while not authorized.
     func checkAuthorization() {
-        let path = helperPath
-        guard FileManager.default.fileExists(atPath: path) else {
-            DispatchQueue.main.async {
-                self.isAuthorized = false
-            }
-            return
-        }
-        
-        if let attributes = try? FileManager.default.attributesOfItem(atPath: path) {
-            let ownerId = attributes[.ownerAccountID] as? Int ?? -1
-            let posixPermissions = attributes[.posixPermissions] as? Int ?? 0
-            let isSetuid = (posixPermissions & 0o4000) != 0
-            
-            DispatchQueue.main.async {
-                self.isAuthorized = (ownerId == 0 && isSetuid)
-            }
+        let status = DaemonBackend.service.status
+        if status != daemonStatus { daemonStatus = status }
+        let helperPath = SetuidHelperBackend.bundledPath
+        let newBackend: FanBackend?
+        if status == .enabled {
+            newBackend = daemonBackend
+        } else if let current = backend as? SetuidHelperBackend, current.path == helperPath,
+                  SetuidHelperBackend.isAuthorized(path: helperPath) {
+            newBackend = current
+        } else if SetuidHelperBackend.isAuthorized(path: helperPath) {
+            newBackend = SetuidHelperBackend(path: helperPath)
         } else {
-            DispatchQueue.main.async {
-                self.isAuthorized = false
-            }
+            newBackend = nil
+        }
+        // Switching backends while fans are forced would orphan them on the old one, so only
+        // switch while nothing is in flight; the next check picks it up.
+        // Moving from the helper to the daemon happens only while macOS owns the fans: the
+        // daemon resets the fans when it starts, which would cut a manual or rules setting.
+        let leavingHelperWhileForcing = backend is SetuidHelperBackend && newBackend != nil
+            && controlOwner != .system
+        if newBackend !== backend, !fanCommands.isDraining, !leavingHelperWhileForcing {
+            backend = newBackend
+            let authorized = newBackend != nil
+            if authorized != isAuthorized { isAuthorized = authorized }
         }
     }
-    
+
+    /// Sets up privileged access: registers the daemon (macOS asks the user to approve it in
+    /// System Settings ▸ Login Items), and falls back to the setuid helper when the daemon
+    /// can't be registered (for example an ad hoc build).
     func authorize() {
-        let path = helperPath
+        do {
+            try DaemonBackend.service.register()
+        } catch {
+            FileHandle.standardError.write(Data("Fan Control: daemon registration failed: \(error)\n".utf8))
+        }
+        checkAuthorization()
+        switch daemonStatus {
+        case .enabled:
+            errorMessage = nil
+            updateStatus()
+        case .requiresApproval:
+            errorMessage = L10n.text("Allow Fan Control in System Settings › General › Login Items.")
+            SMAppService.openSystemSettingsLoginItems()
+        default:
+            authorizeSetuidHelper()
+        }
+    }
+
+    /// Legacy authorization: makes `smc-helper` setuid root through an administrator prompt.
+    private func authorizeSetuidHelper() {
+        let path = SetuidHelperBackend.bundledPath
         guard FileManager.default.fileExists(atPath: path) else {
             self.errorMessage = L10n.text("Helper tool ‘smc-helper’ not found. Please verify project compilation.")
             return
@@ -301,10 +332,10 @@ class FanViewModel: ObservableObject {
                     } else {
                         self.errorMessage = desc
                     }
-                    self.isAuthorized = false
+                    self.checkAuthorization()
                 } else {
                     self.errorMessage = nil
-                    self.isAuthorized = true
+                    self.checkAuthorization()
                     self.updateStatus()
                 }
             }
@@ -341,27 +372,71 @@ class FanViewModel: ObservableObject {
     /// returned, so a hung or failing helper still leads to releasing the fans.
     private func pollTick() {
         checkSensorWatchdog()
+        if !isAuthorized || backend is SetuidHelperBackend {
+            // Pick up an approval made in System Settings without a relaunch (also while the
+            // setuid fallback is in use, so an approved daemon takes over).
+            authorizationCheckCountdown -= 1
+            if authorizationCheckCountdown <= 0 {
+                authorizationCheckCountdown = 3
+                checkAuthorization()
+            }
+        }
+        renewLeaseIfNeeded()
         updateStatus()
     }
 
+    /// The backend for reading status. Reads need no privileges, so before authorization the
+    /// unprivileged helper still shows temperatures and fan speeds.
+    private var statusBackend: FanBackend? {
+        if let backend { return backend }
+        let path = SetuidHelperBackend.bundledPath
+        return FileManager.default.fileExists(atPath: path) ? SetuidHelperBackend(path: path) : nil
+    }
+
     func updateStatus() {
-        let path = helperPath
-        guard !isTerminating, FileManager.default.fileExists(atPath: path), !isStatusUpdateInProgress else { return }
+        guard !isTerminating, let statusBackend, !isStatusUpdateInProgress else { return }
         isStatusUpdateInProgress = true
 
         DispatchQueue.global(qos: .userInitiated).async {
-            // stdout carries only the JSON line; the helper's diagnostics go to the app's
-            // stderr. The time limit keeps a hung helper from stopping polling (P0-5).
-            let result = HelperProcess.run(executable: path, arguments: ["get"], timeout: HelperProcess.statusTimeout)
-            if let failure = result.failureDescription {
-                FileHandle.standardError.write(Data("smc-helper get \(failure)\n".utf8))
-            }
-            let decoded = result.succeeded ? try? JSONDecoder().decode(SystemStatusJSON.self, from: result.stdout) : nil
+            // Each backend applies its own time limit, so a hung helper or daemon can't stop
+            // polling (P0-5).
+            let decoded = statusBackend.fetchStatus()
             DispatchQueue.main.async {
                 self.isStatusUpdateInProgress = false
                 guard let decoded, !self.isTerminating else { return }
                 self.apply(decoded)
             }
+        }
+    }
+
+    /// While the app forces fans through the daemon, renew its lease every poll. If the lease
+    /// had already run out (the app was stalled for seconds), the daemon has handed the fans
+    /// back, so the current setting is sent again.
+    private func renewLeaseIfNeeded() {
+        guard let backend, backend is DaemonBackend, !isRenewingLease, !isTerminating,
+              !isSuspendedForSleep, controlOwner == .manual || wasRuleApplied else { return }
+        isRenewingLease = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let active = backend.renewLease()
+            DispatchQueue.main.async {
+                self.isRenewingLease = false
+                guard !active, !self.fanCommands.isDraining, !self.isTerminating else { return }
+                self.resendAfterLeaseExpiry()
+            }
+        }
+    }
+
+    private func resendAfterLeaseExpiry() {
+        switch controlOwner {
+        case .manual:
+            for (fanID, rpm) in manualTargets.sorted(by: { $0.key < $1.key }) {
+                setFanMode(fanId: fanID, mode: 1, speed: rpm)
+            }
+        case .rules:
+            // The next evaluation sends its command again.
+            ruleController.forgetAppliedCommand()
+        case .system:
+            break
         }
     }
 
@@ -528,8 +603,7 @@ class FanViewModel: ObservableObject {
     @discardableResult
     private func submitFanCommand(_ command: FanCommand) -> Bool {
         if isTerminating, command != .reset { return false }
-        guard FileManager.default.fileExists(atPath: helperPath) else { return false }
-        guard isAuthorized else {
+        guard isAuthorized, backend != nil else {
             fanCommandError = L10n.text("Authorize the helper before changing the fans.")
             return false
         }
@@ -552,19 +626,17 @@ class FanViewModel: ObservableObject {
             fanCommandQueueDidEmpty()
             return
         }
-        let path = helperPath
+        guard let backend else {
+            fanCommandDidFinish(command, failure: L10n.text("Authorize the helper before changing the fans."), status: "")
+            runNextFanCommand()
+            return
+        }
         fanCommandQueue.async {
-            // A hung helper is killed after its time limit, so it can't hold up the commands
-            // queued behind it, above all a reset (P0-5).
-            let timeout = command == .reset ? HelperProcess.resetTimeout : HelperProcess.setTimeout
-            let result = HelperProcess.run(executable: path, arguments: command.helperArguments, timeout: timeout)
-            let status = String(decoding: result.stdout, as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if let failure = result.failureDescription {
-                FileHandle.standardError.write(Data("smc-helper \(command.helperArguments.joined(separator: " ")) \(failure) \(status)\n".utf8))
-            }
+            // Each backend has a time limit, so a hung call can't hold up the commands queued
+            // behind it, above all a reset (P0-5).
+            let result = backend.perform(command)
             DispatchQueue.main.async {
-                self.fanCommandDidFinish(command, failure: result.failureDescription, status: status)
+                self.fanCommandDidFinish(command, failure: result.failure, status: result.status)
                 self.runNextFanCommand()
             }
         }

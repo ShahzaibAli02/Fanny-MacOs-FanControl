@@ -6,9 +6,18 @@ set -euo pipefail
 APP_NAME="Fan Control"
 APP_EXECUTABLE="FanControl"
 HELPER_EXECUTABLE="smc-helper"
+DAEMON_EXECUTABLE="fancontrold"
+BUNDLE_ID="com.pair.FanControl"
+DAEMON_LABEL="$BUNDLE_ID.daemon"
 # Ad hoc ("-") by default. Pass a real identity for distribution, e.g.
 # SIGNING_IDENTITY="Developer ID Application: Name (TEAMID)" ./build.sh
 SIGNING_IDENTITY="${SIGNING_IDENTITY:--}"
+# Apple Developer Team ID (10 characters, developer.apple.com > Membership). With it, the
+# daemon accepts only an app signed by that team. Without it (ad hoc development builds)
+# it accepts any client whose signing identifier is the app's: weak, development only.
+TEAM_ID="${TEAM_ID:-}"
+# Optional notarization: a keychain profile made with `xcrun notarytool store-credentials`.
+NOTARY_PROFILE="${NOTARY_PROFILE:-}"
 APP_VERSION="$(tr -d '[:space:]' < VERSION)"
 
 APP_OUTPUT="${APP_NAME}.app"
@@ -36,14 +45,24 @@ SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
 HELPER_SOURCES=(
     Core/SMC.swift
     Core/Control/SMCValueDecoding.swift
+    Shared/StatusModels.swift
+    Shared/SMCService.swift
     Helper/main.swift
+)
+
+DAEMON_SOURCES=(
+    Core/SMC.swift
+    Core/Control/SMCValueDecoding.swift
+    Shared/*.swift
+    Daemon/main.swift
 )
 
 APP_SOURCES=(
     Core/SMC.swift
     Core/Localization.swift
     Core/Control/*.swift
-    Models/*.swift
+    Shared/StatusModels.swift
+    Shared/FanControlXPC.swift
     ViewModels/*.swift
     Views/*.swift
     App/FanControlApp.swift
@@ -75,6 +94,36 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$PRODUCTS_DIR" "$MODULE_CACHE_DIR"
 
 app_slices=()
 helper_slices=()
+daemon_slices=()
+
+if [ -n "$TEAM_ID" ]; then
+    CLIENT_REQUIREMENT="anchor apple generic and identifier \"$BUNDLE_ID\" and certificate leaf[subject.OU] = \"$TEAM_ID\""
+else
+    echo "Warning: TEAM_ID is not set. The daemon will trust any client signed with the identifier $BUNDLE_ID (development only)."
+    CLIENT_REQUIREMENT="identifier \"$BUNDLE_ID\""
+fi
+CLIENT_REQUIREMENT_XML="$(printf '%s' "$CLIENT_REQUIREMENT" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g')"
+
+# The daemon is a bare executable, so its Info.plist is embedded in the binary.
+DAEMON_INFO_PLIST="$STAGING_DIR/daemon-Info.plist"
+cat <<PLIST > "$DAEMON_INFO_PLIST"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>$DAEMON_LABEL</string>
+    <key>CFBundleName</key>
+    <string>$DAEMON_EXECUTABLE</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$APP_VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>FCClientRequirement</key>
+    <string>$CLIENT_REQUIREMENT_XML</string>
+</dict>
+</plist>
+PLIST
 
 for arch in $ARCHS; do
     target="${arch}-apple-macosx${MACOS_DEPLOYMENT_TARGET}"
@@ -102,13 +151,51 @@ for arch in $ARCHS; do
         -framework IOKit \
         "${APP_SOURCES[@]}"
 
+    daemon_output="$arch_dir/$DAEMON_EXECUTABLE"
+    echo "Compiling $DAEMON_EXECUTABLE for $arch..."
+    swiftc \
+        -target "$target" \
+        -sdk "$SDK_PATH" \
+        -o "$daemon_output" \
+        -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$DAEMON_INFO_PLIST" \
+        "${DAEMON_SOURCES[@]}"
+
     helper_slices+=("$helper_output")
+    daemon_slices+=("$daemon_output")
     app_slices+=("$app_output")
 done
 
 echo "Creating app bundle binaries..."
 create_universal_binary "$MACOS_DIR/$HELPER_EXECUTABLE" "${helper_slices[@]}"
 create_universal_binary "$MACOS_DIR/$APP_EXECUTABLE" "${app_slices[@]}"
+create_universal_binary "$MACOS_DIR/$DAEMON_EXECUTABLE" "${daemon_slices[@]}"
+
+echo "Writing the daemon's launchd plist..."
+mkdir -p "$CONTENTS_DIR/Library/LaunchDaemons"
+cat <<PLIST > "$CONTENTS_DIR/Library/LaunchDaemons/$DAEMON_LABEL.plist"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$DAEMON_LABEL</string>
+    <key>BundleProgram</key>
+    <string>Contents/MacOS/$DAEMON_EXECUTABLE</string>
+    <key>MachServices</key>
+    <dict>
+        <key>$DAEMON_LABEL</key>
+        <true/>
+    </dict>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>$BUNDLE_ID</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+plutil -lint "$CONTENTS_DIR/Library/LaunchDaemons/$DAEMON_LABEL.plist" "$DAEMON_INFO_PLIST"
 
 echo "Writing Info.plist..."
 cat <<EOF > "$CONTENTS_DIR/Info.plist"
@@ -119,7 +206,7 @@ cat <<EOF > "$CONTENTS_DIR/Info.plist"
     <key>CFBundleExecutable</key>
     <string>$APP_EXECUTABLE</string>
     <key>CFBundleIdentifier</key>
-    <string>com.pair.FanControl</string>
+    <string>$BUNDLE_ID</string>
     <key>CFBundleName</key>
     <string>$APP_NAME</string>
     <key>CFBundlePackageType</key>
@@ -147,8 +234,17 @@ cat <<EOF > "$CONTENTS_DIR/Info.plist"
 EOF
 
 if [ -f "app_icon.png" ]; then
-    echo "Copying application icon..."
-    sips -s format png app_icon.png --out "$RESOURCES_DIR/AppIcon.png" >/dev/null
+    echo "Building application icon..."
+    ICONSET="$STAGING_DIR/AppIcon.iconset"
+    mkdir -p "$ICONSET"
+    for size in 16 32 128 256 512; do
+        sips -z $size $size app_icon.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+        sips -z $((size * 2)) $((size * 2)) app_icon.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    if ! iconutil -c icns "$ICONSET" -o "$RESOURCES_DIR/AppIcon.icns"; then
+        echo "Warning: iconutil failed; using a PNG icon."
+        sips -s format png app_icon.png --out "$RESOURCES_DIR/AppIcon.png" >/dev/null
+    fi
 else
     echo "Warning: app_icon.png not found. App bundle will use the default generic icon."
 fi
@@ -172,10 +268,27 @@ vtool -show-build "$MACOS_DIR/$HELPER_EXECUTABLE" | grep "minos"
 echo "Codesigning app and binaries..."
 # Resources copied from a synced source folder bring its attributes along; drop them.
 xattr -cr "$APP_DIR"
-codesign --force --sign "$SIGNING_IDENTITY" --options runtime "$MACOS_DIR/$HELPER_EXECUTABLE"
-codesign --force --sign "$SIGNING_IDENTITY" --options runtime "$MACOS_DIR/$APP_EXECUTABLE"
-codesign --force --sign "$SIGNING_IDENTITY" --options runtime "$APP_DIR"
+# Inside out; a secure timestamp only with a real identity (notarization needs it).
+TIMESTAMP_FLAG="--timestamp=none"
+[ "$SIGNING_IDENTITY" != "-" ] && TIMESTAMP_FLAG="--timestamp"
+codesign --force --sign "$SIGNING_IDENTITY" --options runtime $TIMESTAMP_FLAG "$MACOS_DIR/$HELPER_EXECUTABLE"
+codesign --force --sign "$SIGNING_IDENTITY" --options runtime $TIMESTAMP_FLAG \
+    --identifier "$DAEMON_LABEL" "$MACOS_DIR/$DAEMON_EXECUTABLE"
+codesign --force --sign "$SIGNING_IDENTITY" --options runtime $TIMESTAMP_FLAG "$MACOS_DIR/$APP_EXECUTABLE"
+codesign --force --sign "$SIGNING_IDENTITY" --options runtime $TIMESTAMP_FLAG "$APP_DIR"
 codesign --verify --deep --strict "$APP_DIR"
+# Every binary must carry the hardened runtime flag.
+for binary in "$MACOS_DIR"/*; do
+    codesign -d --verbose=2 "$binary" 2>&1 | grep -q "flags=.*runtime" || {
+        echo "Error: $binary is not signed with the hardened runtime"; exit 1; }
+done
+
+if [ -n "$NOTARY_PROFILE" ] && [ "$SIGNING_IDENTITY" != "-" ]; then
+    echo "Notarizing the app..."
+    ditto -c -k --keepParent "$APP_DIR" "$STAGING_DIR/notarize.zip"
+    xcrun notarytool submit "$STAGING_DIR/notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$APP_DIR"
+fi
 
 # 8. Create a drag-and-drop DMG when possible. Some managed, sandboxed, or
 # headless environments cannot provide the device service that disk image tools
@@ -203,7 +316,12 @@ create_dmg() {
 if create_dmg; then
     if [ "$SIGNING_IDENTITY" != "-" ]; then
         echo "Codesigning DMG..."
-        codesign --force --sign "$SIGNING_IDENTITY" "Fan Control.dmg"
+        codesign --force --sign "$SIGNING_IDENTITY" --timestamp "Fan Control.dmg"
+        if [ -n "$NOTARY_PROFILE" ]; then
+            echo "Notarizing the DMG..."
+            xcrun notarytool submit "Fan Control.dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+            xcrun stapler staple "Fan Control.dmg"
+        fi
     fi
     echo "=== Build and Packaging Complete: 'Fan Control.dmg' created successfully ==="
 else

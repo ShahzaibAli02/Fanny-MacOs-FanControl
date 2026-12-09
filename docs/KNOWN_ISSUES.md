@@ -19,8 +19,12 @@ a crash or `kill -9` can't run any code, so the fans stay forced (and `Ftst` sta
 Silicon) until the app is launched again: on its first sample it releases fans it finds forced
 while it isn't forcing them. If a slow Apple Silicon unlock is still running when the user quits,
 the 20 s limit can expire before the reset runs.
-**Fix:** the Phase 3 daemon with a lease watchdog that resets to Auto when the app goes quiet
-(see P2-1).
+**Fix in progress (Phase 3, unverified on hardware):** `fancontrold`, registered with
+`SMAppService.daemon`, resets the fans when its 5 s lease isn't renewed or the app's XPC
+connection closes, and on its own start. It covers a crash or `kill -9` only once the user has
+approved the daemon (System Settings ▸ Login Items); with the setuid helper fallback the gap
+remains. Hardware checks: approve the daemon, force a fan, `kill -9` the app → Auto within ~5 s;
+reboot with fans forced → Auto after login.
 
 Hardware run on an M1 Pro (MacBookPro18,3, macOS 27.2.1), 2026-12-09: quit released both fans
 about 1 s after the app exited; after `kill -9` the next launch released them within 1 s. SIGTERM
@@ -49,28 +53,20 @@ The target phase is in brackets.
 
 | # | Location | Issue |
 |---|---|---|
-| UI-5 | `TempHistoryChartView.swift:354,449-450,490` | `String(format:)` ignores the locale: fr/de/es get "." instead of ",". Celsius only, no °F. Use `MeasurementFormatter`, and keep storing °C. [Phase 5] |
-| UI-6 | `TempHistoryChartView.swift:338` | The x-axis forces a 24-hour clock, and the 24 h window shows no dates. [Phase 5] |
-| UI-7 | Chart line marks | Lines connect across gaps (app closed, sleep), so straight lines span hours with no data. Break the series on any gap longer than 90 s. [Phase 5] |
-| UI-8 | `TempHistoryChartView.swift:285` | The caption says "blue fan target", but the line is cyan and solid; FORK_CHANGELOG says dashed. [Phase 5] |
-| UI-9 | `SpinningFanView.swift:134,161` | Blade and hub geometry use fixed point offsets tuned for 80 pt, but the view is drawn at 88 and 140 pt, so the shape doesn't scale. **(hypothesis)** [Phase 5] |
-| UI-10 | `SpinningFanView` | The animation pauses whenever the app is inactive, so a visible but unfocused window shows a stopped fan while RPM changes. Pause on window occlusion instead. [Phase 5] |
-| UI-12 | `Views/ContentView.swift` | The authorization prompt sits below the history chart, so on first launch it's below the fold. [Phase 5] |
-| UI-13 | `ContentView` header with `HiddenTitleBarWindowStyle` | The compact header may overlap the traffic-light buttons. **(hypothesis)** [Phase 5] |
-| UI-14 | All views | No accessibility labels or values anywhere. Plain-style preset buttons have no focus ring, and text shrinks to about 6 pt. [Phase 5] |
+| UI-14 | All views | Partly fixed in Phase 5: text styles instead of tiny point sizes, no `minimumScaleFactor`, standard (focusable) buttons, labels and values on the fan gauge, sliders and status. Still missing: a VoiceOver summary of the chart, and a keyboard-navigation pass on hardware. |
 | UI-16 | `TempHistoryChartView` "Now" row | Shows "Fan target 0.0%" while fans are forced, until the first 30 s history sample. Use the live value. [Phase 5] |
 
 ## P2: security, architecture, performance, hygiene
 
-- **P2-1 Privilege model.** The setuid-root helper is written in Swift, links Foundation, and any
-  local user can run it, so any local user can force fans to minimum. Setuid binaries that link
-  Foundation have a history of being attacked through environment variables and similar inputs.
-  Authorization is also lost whenever the app bundle is replaced. Target model:
-  **`SMAppService.daemon` + XPC** (macOS 13+). The daemon verifies the client's code-signing
-  requirement, keeps one persistent SMC connection, serializes writes, and owns a
-  watchdog (fixes P0-1).
-- **P2-2 Cost.** One process spawn plus `IOServiceOpen` every second. A daemon with a long-lived
-  connection removes it.
+- **P2-1 Privilege model.** Phase 3 adds `fancontrold` (`SMAppService.daemon` + XPC): one SMC
+  queue, argument validation shared with the helper (`Shared/SMCService.swift`), and a client
+  code-signing requirement. **Open:** (a) with `TEAM_ID` unset (ad hoc builds) the requirement is
+  only `identifier "com.pair.FanControl"`, which any local process can satisfy, so release builds
+  must pass `TEAM_ID`; (b) the setuid helper stays as a fallback until the daemon is verified on
+  hardware, and any local user can still run it to force fans. Remove `Helper/` once the daemon
+  is confirmed.
+- **P2-2 Cost.** With the daemon, status reads are XPC calls instead of a process spawn per
+  second. The setuid fallback still spawns one.
 - **P2-5 Structure.** `FanViewModel` is still a ~950-line object (IPC, ownership, sleep and
   termination, settings) and isn't `@MainActor`. The rules pipeline (`RuleController`) and history
   storage (`HistoryStore`) are now separate; ownership and settings remain to be split out.
@@ -78,12 +74,14 @@ The target phase is in brackets.
   `FanMath`, `ThresholdLatch`, the write coalescer, `HelperProcess`, `TemperatureFilter`,
   `SensorWatchdog` and SMC value decoding. The ownership logic (manual vs rules vs system, sleep,
   watchdog release) still lives in `FanViewModel` and can't be tested yet.
-- **P2-7 Build and identity.** Bundle id is `com.pair.FanControl`. There's no `.icns`; the icon is
-  loaded from a PNG at runtime. No notarization step. `SECURITY.md` and `.github/SECURITY.md` are
-  still unedited GitHub templates. (Signing default and version source were fixed in Phase 0.)
+- **P2-7 Build and identity.** Bundle id stays `com.pair.FanControl` (the user's choice).
+  `build.sh` now makes an `.icns`, signs every binary with the hardened runtime and a timestamp,
+  and notarizes and staples when `NOTARY_PROFILE` is set (untested: needs the user's Developer
+  ID). `SECURITY.md` and `.github/SECURITY.md` are still unedited GitHub templates (Phase 6).
 - **P2-9 Stale docs and comments.** FORK_CHANGELOG gives the plot height as both 320 and
-  240 pt. The README's claim about quitting is covered in P0-1. `Views/TempMetricCard.swift` is unused.
-- **P2-10 Not App-Sandboxed.** There's no entitlements file; `build.sh` signs with
+  240 pt. The README's claim about quitting is covered in P0-1. The README doesn't describe the daemon yet (Phase 6).
+- **P2-10 Not App-Sandboxed.** Still open after Phase 3: the sandbox can only be turned on once
+  the setuid helper fallback is removed (see P2-1). There's no entitlements file; `build.sh` signs with
   `--options runtime` only. Nothing runs in the kernel (no kext), but the GUI app has a full user's
   privileges. The sandbox can't be enabled with the setuid helper design: it would block the app's
   IOKit access to AppleSMC, running the setuid helper (child processes inherit the sandbox), and the

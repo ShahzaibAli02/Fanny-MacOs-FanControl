@@ -5,13 +5,7 @@ import SwiftUI
 struct ControlStatusPill: View {
     @ObservedObject var viewModel: FanViewModel
 
-    private var tint: Color {
-        switch viewModel.displayedOwner {
-        case .system: return .green
-        case .manual: return .orange
-        case .rules: return .purple
-        }
-    }
+    private var tint: Color { Theme.color(for: viewModel.displayedOwner) }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -21,12 +15,12 @@ struct ControlStatusPill: View {
                     .accessibilityLabel(Text("Applying fan changes"))
             } else {
                 Image(systemName: viewModel.displayedOwner.symbolName)
-                    .foregroundColor(tint)
+                    .foregroundStyle(tint)
+                    .contentTransition(.symbolEffect(.replace))
                     .accessibilityHidden(true)
             }
             Text(viewModel.displayedOwner.menuDescription)
                 .font(.callout.weight(.semibold))
-                .foregroundColor(.white)
 
             if viewModel.isSensorDataStale {
                 Label {
@@ -35,13 +29,13 @@ struct ControlStatusPill: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }
                 .font(.callout.weight(.semibold))
-                .foregroundColor(.yellow)
+                .foregroundStyle(.orange)
+                .symbolEffect(.pulse)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(tint.opacity(0.12))
-        .cornerRadius(20)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.xs + 2)
+        .background(tint.opacity(0.15), in: Capsule())
         .accessibilityElement(children: .combine)
     }
 }
@@ -82,11 +76,10 @@ struct StatusBanner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: systemImage)
-                .foregroundColor(tint)
+                .foregroundStyle(tint)
                 .accessibilityHidden(true)
             Text(message)
                 .font(.callout)
-                .foregroundColor(.white)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onDismiss) {
@@ -95,12 +88,11 @@ struct StatusBanner: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(Text("Dismiss"))
         }
-        .padding(12)
-        .background(tint.opacity(0.12))
-        .cornerRadius(10)
+        .padding(Theme.Spacing.m)
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(tint.opacity(0.3), lineWidth: 1)
+            RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous)
+                .strokeBorder(tint.opacity(0.3), lineWidth: 1)
         )
     }
 }
@@ -113,6 +105,6 @@ struct NoFansView: View {
         } description: {
             Text("Temperatures are still recorded above. There is nothing to control.")
         }
-        .frame(height: 180)
+        .card()
     }
 }

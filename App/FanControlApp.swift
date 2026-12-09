@@ -16,7 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Before any window appears, so the Dock icon doesn't flash in accessory mode (UI-11).
         viewModel.applyActivationPolicy()
-        if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "png"),
+        // build.sh makes AppIcon.icns (used by Finder and the Dock automatically); an older
+        // bundle may carry only the PNG.
+        if Bundle.main.url(forResource: "AppIcon", withExtension: "icns") == nil,
+           let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "png"),
            let icon = NSImage(contentsOf: iconURL) {
             NSApplication.shared.applicationIconImage = icon
         }
@@ -80,7 +83,6 @@ struct FanControlApp: App {
     var body: some Scene {
         WindowGroup(id: MainWindow.id) {
             ContentView(viewModel: viewModel)
-                .preferredColorScheme(.dark)
                 .onAppear {
                     viewModel.setAppActive(scenePhase == .active)
                 }
@@ -88,14 +90,19 @@ struct FanControlApp: App {
                     viewModel.setAppActive(newPhase == .active)
                 }
         }
-        .windowStyle(HiddenTitleBarWindowStyle())
+        .windowToolbarStyle(.unified)
         .defaultSize(width: 960, height: 900)
 
+        Settings {
+            SettingsView(viewModel: viewModel)
+        }
+
         MenuBarExtra {
-            MenuBarMenu(viewModel: viewModel)
+            MenuBarPanel(viewModel: viewModel)
         } label: {
             MenuBarLabel(viewModel: viewModel)
         }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -119,94 +126,91 @@ private struct MenuBarLabel: View {
     }
 }
 
-private struct MenuBarMenu: View {
+/// The menu bar popover: who controls the fans, a mini gauge per fan, temperatures, presets.
+private struct MenuBarPanel: View {
     @ObservedObject var viewModel: FanViewModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Group {
-            Text(viewModel.displayedOwner.menuDescription)
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            ControlStatusPill(viewModel: viewModel)
 
+            if viewModel.fans.isEmpty {
+                Text(viewModel.isPollingActive ? LocalizedStringKey("This Mac has no fans") : LocalizedStringKey("Reading SMC registers..."))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             ForEach(viewModel.fans) { fan in
-                Button(L10n.format(
-                    "%@ — %d RPM (%@)",
-                    fan.name,
-                    fan.currentSpeed,
-                    L10n.text(FanMath.isAutomaticMode(fan.mode) ? "Auto" : "Manual")
-                )) {
-                    openMainWindow()
-                }
+                MiniFanGauge(fan: fan)
             }
 
-            if let battery = viewModel.batteryTemp {
-                Button(L10n.format("Battery temperature: %.1f°C", battery)) {
-                    openMainWindow()
-                }
-            }
-
-            if viewModel.isSensorDataStale {
-                Text("Sensor data stale")
+            HStack {
+                TemperatureReadout(label: "CPU", value: viewModel.cpuTemp, sensor: .cpu)
+                Spacer()
+                TemperatureReadout(label: "GPU", value: viewModel.gpuTemp, sensor: .gpu)
+                Spacer()
+                TemperatureReadout(label: "Battery", value: viewModel.batteryTemp, sensor: .battery)
             }
 
             Divider()
 
-            Button("Open Fan Control Center...") {
-                openMainWindow()
+            // Writes need authorization (UI-1); a fanless Mac has nothing to set.
+            HStack(spacing: Theme.Spacing.xs) {
+                preset("20%", 0.20)
+                preset("50%", 0.50)
+                preset("80%", 0.80)
+                preset("Max", 1.00)
             }
+            .disabled(!viewModel.isAuthorized || viewModel.fans.isEmpty)
 
-            Button("Reset All to Auto") {
+            Button {
                 viewModel.resetAll()
+            } label: {
+                Label("Reset All to Auto", systemImage: "arrow.counterclockwise")
+                    .frame(maxWidth: .infinity)
             }
             .disabled(!viewModel.isAuthorized)
 
             Divider()
 
-            Group {
-                Button("Manual: 20% Speed") {
-                    viewModel.setAllToPercentage(0.20)
+            HStack {
+                Button("Open Fan Control Center...") {
+                    openMainWindow()
                 }
-
-                Button("Manual: 40% Speed") {
-                    viewModel.setAllToPercentage(0.40)
+                Spacer()
+                SettingsLink {
+                    Image(systemName: "gearshape")
                 }
-
-                Button("Manual: 50% Speed") {
-                    viewModel.setAllToPercentage(0.50)
+                .accessibilityLabel(Text("Settings"))
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Image(systemName: "power")
                 }
-
-                Button("Manual: 80% Speed") {
-                    viewModel.setAllToPercentage(0.80)
-                }
-
-                Button("Manual: MAX Speed") {
-                    viewModel.setAllToPercentage(1.00)
-                }
+                .accessibilityLabel(Text("Quit"))
             }
-            // Writes need the authorized helper (UI-1); a fanless Mac has nothing to set.
-            .disabled(!viewModel.isAuthorized || viewModel.fans.isEmpty)
-
-            Divider()
-
-            Menu("Show in Menu Bar") {
-                Toggle("Fan Speed", isOn: $viewModel.menuBarShowsFanSpeed)
-                Toggle("CPU Temperature", isOn: $viewModel.menuBarShowsCPUTemp)
-                Toggle("GPU Temperature", isOn: $viewModel.menuBarShowsGPUTemp)
-                Toggle("Battery Temperature", isOn: $viewModel.menuBarShowsBatteryTemp)
-            }
-
-            Divider()
-
-            Button("Quit") {
-                NSApplication.shared.terminate(nil)
-            }
+            .buttonStyle(.borderless)
         }
+        .padding(Theme.Spacing.l)
+        .frame(width: 300)
+    }
+
+    private func preset(_ title: String, _ fraction: Double) -> some View {
+        Button {
+            viewModel.setAllToPercentage(fraction)
+        } label: {
+            Text(L10n.text(title))
+                .frame(maxWidth: .infinity)
+        }
+        .controlSize(.small)
     }
 
     /// Brings the main window forward, reopening it if it was closed (P1-9).
     private func openMainWindow() {
+        dismiss()
         NSApp.activate(ignoringOtherApps: true)
-        // `windows.first` can be the menu bar extra's own window (a glass panel that can't
-        // become key), so look for the titled main window.
+        // The menu bar extra's own panel can't become main, so look for the titled window.
         if let mainWindow = NSApplication.shared.windows.first(where: {
             $0.canBecomeMain && $0.styleMask.contains(.titled)
         }) {
@@ -214,6 +218,31 @@ private struct MenuBarMenu: View {
         } else {
             openWindow(id: MainWindow.id)
         }
+    }
+}
+
+/// A fan's speed as a small bar, for the menu bar popover.
+private struct MiniFanGauge: View {
+    let fan: FanJSON
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack {
+                Text(fan.name)
+                    .font(.callout.weight(.medium))
+                Text(L10n.text(FanMath.isAutomaticMode(fan.mode) ? "Auto" : "Manual"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(L10n.format("%d RPM", fan.currentSpeed))
+                    .font(.callout)
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(fan.currentSpeed)))
+            }
+            ProgressView(value: min(max(Double(fan.currentSpeed) / Double(max(fan.maxSpeed, 1)), 0), 1))
+                .tint(Theme.fanColor)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

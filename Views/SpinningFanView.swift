@@ -49,7 +49,8 @@ final class FanAnimationView: NSView {
     }
 
     deinit {
-        notificationObservers.forEach(NotificationCenter.default.removeObserver)
+        notificationObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
     }
 
     override var intrinsicContentSize: NSSize {
@@ -72,7 +73,9 @@ final class FanAnimationView: NSView {
         [ringLayer, fanLayer, bladeGradientLayer, bladeMaskLayer, hubLayer].forEach {
             $0.contentsScale = scale
         }
+        observeWindowOcclusion()
         configureRotation(preservingCurrentAngle: false)
+        updateAnimationState()
     }
 
     func update(currentSpeed: Double, maxSpeed: Double) {
@@ -94,7 +97,8 @@ final class FanAnimationView: NSView {
         guard let rootLayer = layer else { return }
 
         ringLayer.fillColor = NSColor.clear.cgColor
-        ringLayer.strokeColor = NSColor.gray.withAlphaComponent(0.2).cgColor
+        // The SwiftUI gauge around the fan draws the ring.
+        ringLayer.strokeColor = NSColor.clear.cgColor
         ringLayer.lineWidth = 3
         rootLayer.addSublayer(ringLayer)
 
@@ -104,8 +108,8 @@ final class FanAnimationView: NSView {
         fanLayer.addSublayer(bladeGradientLayer)
         rootLayer.addSublayer(fanLayer)
 
-        hubLayer.fillColor = NSColor.white.withAlphaComponent(0.16).cgColor
-        hubLayer.strokeColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        hubLayer.fillColor = NSColor.labelColor.withAlphaComponent(0.16).cgColor
+        hubLayer.strokeColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
         hubLayer.lineWidth = 1
         rootLayer.addSublayer(hubLayer)
 
@@ -116,6 +120,8 @@ final class FanAnimationView: NSView {
         guard !bounds.isEmpty else { return }
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let radius = min(bounds.width, bounds.height) / 2
+        // The blade offsets were tuned for a 40 pt radius; scale them with the view (UI-9).
+        let k = radius / 40
 
         ringLayer.path = CGPath(
             ellipseIn: CGRect(
@@ -130,19 +136,19 @@ final class FanAnimationView: NSView {
         let baseBlade = CGMutablePath()
         baseBlade.move(to: center)
         baseBlade.addCurve(
-            to: CGPoint(x: center.x + 10, y: center.y + radius - 5),
-            control1: CGPoint(x: center.x + 18, y: center.y + radius * 0.4),
-            control2: CGPoint(x: center.x + 25, y: center.y + radius * 0.7)
+            to: CGPoint(x: center.x + 10 * k, y: center.y + radius - 5 * k),
+            control1: CGPoint(x: center.x + 18 * k, y: center.y + radius * 0.4),
+            control2: CGPoint(x: center.x + 25 * k, y: center.y + radius * 0.7)
         )
         baseBlade.addCurve(
-            to: CGPoint(x: center.x - 10, y: center.y + radius - 5),
-            control1: CGPoint(x: center.x, y: center.y + radius + 8),
-            control2: CGPoint(x: center.x - 8, y: center.y + radius)
+            to: CGPoint(x: center.x - 10 * k, y: center.y + radius - 5 * k),
+            control1: CGPoint(x: center.x, y: center.y + radius + 8 * k),
+            control2: CGPoint(x: center.x - 8 * k, y: center.y + radius)
         )
         baseBlade.addCurve(
             to: center,
-            control1: CGPoint(x: center.x - 12, y: center.y + radius * 0.7),
-            control2: CGPoint(x: center.x - 15, y: center.y + radius * 0.4)
+            control1: CGPoint(x: center.x - 12 * k, y: center.y + radius * 0.7),
+            control2: CGPoint(x: center.x - 15 * k, y: center.y + radius * 0.4)
         )
         baseBlade.closeSubpath()
 
@@ -158,17 +164,17 @@ final class FanAnimationView: NSView {
         bladeMaskLayer.frame = bounds
 
         hubLayer.path = CGPath(
-            ellipseIn: CGRect(x: center.x - 7, y: center.y - 7, width: 14, height: 14),
+            ellipseIn: CGRect(x: center.x - 7 * k, y: center.y - 7 * k, width: 14 * k, height: 14 * k),
             transform: nil
         )
     }
 
     private func updateBladeColors() {
         let ratio = min(max(currentSpeed / max(maxSpeed, 1), 0), 1)
+        // One hue (the fan color, Theme.fanColor), brighter as the fan speeds up.
         bladeGradientLayer.colors = [
-            NSColor.systemBlue.withAlphaComponent(0.85 - ratio * 0.25).cgColor,
-            NSColor.systemTeal.withAlphaComponent(0.6).cgColor,
-            NSColor.systemPurple.withAlphaComponent(0.3 + ratio * 0.4).cgColor
+            NSColor.systemCyan.withAlphaComponent(0.55 + ratio * 0.35).cgColor,
+            NSColor.systemCyan.withAlphaComponent(0.35 + ratio * 0.25).cgColor
         ]
     }
 
@@ -208,24 +214,42 @@ final class FanAnimationView: NSView {
         fanLayer.add(rotation, forKey: "fanRotation")
     }
 
+    /// Reduce Motion stops the spin; the RPM next to it still shows the speed (CLAUDE.md §6).
     private func observeApplicationActivity() {
-        let notificationCenter = NotificationCenter.default
-        notificationObservers = [
-            notificationCenter.addObserver(
-                forName: NSApplication.didResignActiveNotification,
-                object: NSApp,
-                queue: .main
-            ) { [weak self] _ in
-                self?.pauseAnimation()
-            },
-            notificationCenter.addObserver(
-                forName: NSApplication.didBecomeActiveNotification,
-                object: NSApp,
-                queue: .main
-            ) { [weak self] _ in
-                self?.resumeAnimation()
-            }
-        ]
+        notificationObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.updateAnimationState()
+        })
+    }
+
+    private var occlusionObserver: NSObjectProtocol?
+
+    /// Pauses while the window is hidden or fully covered, not merely while the app is
+    /// inactive, so a visible unfocused window still shows a turning fan (UI-10).
+    private func observeWindowOcclusion() {
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+        occlusionObserver = nil
+        guard let window else { return }
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            self?.updateAnimationState()
+        }
+    }
+
+    private func updateAnimationState() {
+        let isVisible = window?.occlusionState.contains(.visible) ?? false
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if isVisible && !reduceMotion {
+            resumeAnimation()
+        } else {
+            pauseAnimation()
+        }
     }
 
     private func pauseAnimation() {

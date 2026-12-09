@@ -54,7 +54,7 @@
 "Rise command rate" = "升速指令速率";
 "Select one or more series to display their history." = "选择一个或多个曲线以显示其历史记录。";
 "Set speed to" = "将转速设为";
-"Shared scale: temperature in °C; blue fan target in % (limited to 100%)." = "共用刻度：温度单位为 °C；蓝色风扇目标单位为 %（最高 100%）。";
+"Shared scale: temperature in °C, and the fan target in % (limited to 100%)." = "共用刻度：温度（°C），以及以 % 表示的风扇目标（最高 100%）。";
 "Show %@ temperature in the graph" = "在图表中显示 %@ 温度";
 "Show the highest requested fan speed as a percentage" = "以百分比显示最高请求风扇转速";
 "SMC (System Management Controller) fan modification requires root privileges. A local helper tool is bundled to perform these actions safely. Click below to authorize it (requires administrator password once)." = "修改 SMC（系统管理控制器）风扇设置需要 root 权限。应用内置本地辅助工具以安全执行这些操作。请点击下方进行授权（仅需一次管理员密码）。";
@@ -96,3 +96,18 @@
 "Rules paused while you control the fans manually." = "手动控制风扇期间，规则已暂停。";
 "Couldn’t change Open at Login: %@" = "无法更改登录时打开：%@";
 "Allow Fan Control in System Settings › General › Login Items." = "请在“系统设置 › 通用 › 登录项”中允许 Fan Control。";
+
+/* Phase 3–5: daemon, redesign, Settings window */
+"Enabled" = "已启用";
+"Sensor" = "传感器";
+"Rule type" = "规则类型";
+"Delete" = "删除";
+"Fall command rate" = "下降速率";
+"Mode" = "模式";
+"RPM" = "转/分";
+"Settings" = "设置";
+"General" = "通用";
+"Version" = "版本";
+"20%" = "20%";
+"50%" = "50%";
+"80%" = "80%";
