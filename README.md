@@ -23,8 +23,9 @@ automatic control.
   ramp between two temperatures), each with a small preview. The highest demand wins, and the
   fans go back to macOS when no rule needs them.
 - **Calm response:** cooling hysteresis, a deadband, a cooling confirmation and rise/fall rate
-  limits stop the fans from hunting. A rise in temperature is never delayed, and a demand of 90%
-  or more skips the smoothing. Tune it in **Settings › Fan response**.
+  limits stop the fans from hunting. Hysteresis and the cooling confirmation only slow the fans
+  down, never up. Below 90% demand, a small rise can stay inside the deadband and a larger one
+  ramps at the rise rate (6 %/s by default); a demand of 90% or more skips both. Tune it in **Settings › Fan response**.
 - **History:** a chart of temperatures and the fan target over the last hours (up to 24 h).
 - **Menu bar panel:** owner, a mini gauge per fan, temperatures and presets.
 - **Native look:** Light and Dark mode, system materials (Liquid Glass on macOS 26), Reduce
@@ -39,8 +40,9 @@ The fans go back to macOS automatic control when:
 - you press **Reset**, or put the last manual fan back to **Auto**;
 - you turn the rules off;
 - you quit the app (including logout, `kill` and Ctrl-C);
-- the app crashes or is force-quit: the privileged service releases the fans within about 5
-  seconds once the app stops checking in;
+- the app crashes or is force-quit: **with the privileged service approved**, it releases the fans
+  within about 5 seconds. With the older helper fallback, the fans stay as they were until Fan
+  Control is opened again, which releases them;
 - temperature readings stop for 10 seconds;
 - the Mac goes to sleep;
 - a fan write fails (three failures in a row also turn the rules off).

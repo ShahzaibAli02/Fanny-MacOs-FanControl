@@ -3,13 +3,15 @@
 Draft for the GitHub release. Publish only after the hardware checks below pass.
 
 ## Highlights
-- **Safer by design.** A privileged background service now owns the fans. If the app quits,
-  crashes or is force-quit, the fans go back to macOS automatic control within about 5 seconds,
-  and after a reboot they always start on Auto.
+- **Safer by design.** A privileged background service now owns the fans. Once you approve it,
+  the fans go back to macOS automatic control within about 5 seconds if the app crashes or is
+  force-quit, and always start on Auto after a reboot. Without the service (older helper
+  fallback), a crash leaves the fans as they were until Fan Control is opened again.
 - **Always clear who is in control:** macOS, Manual or Rules.
 - **New native look:** Light and Dark mode, fan cards with live gauges, rule previews, a Settings
   window and a richer menu bar panel.
-- **Calmer automatic control** that never delays a response to heat.
+- **Calmer automatic control:** smoothing applies to slowing down; speeding up is limited only by
+  a small deadband and the rise rate, and a demand of 90% or more applies at once.
 
 ## Install
 1. Open the DMG and drag Fan Control to Applications.
