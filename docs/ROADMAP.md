@@ -1,7 +1,8 @@
 # Roadmap: make Fan Control safe, reliable, and beautiful
 
-**Status:** Phase 0 merged (PR #2, includes Amendment A.0). Phase 2 in review, awaiting CI and
-the hardware checks (Phase 1 not started; its `TemperatureFilter` landed early with Phase 2).
+**Status:** Phase 0 merged (PR #2, includes Amendment A.0). Phase 2 merged (PR #3, hardware
+follow-up PR #4). Phase 1 in review: the rules pipeline is extracted into `Core/Control/RuleController.swift`
+and `TriggerRule.swift` with unit tests (`TemperatureFilter` landed earlier with Phase 2).
 Update this line when a phase's PR merges.
 
 ## Context
