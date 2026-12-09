@@ -19,7 +19,7 @@ final class TemperatureFilterTests: XCTestCase {
     }
 
     func testLargeRiseIsAcceptedImmediately() {
-        // Regression for P0-2: 40 °C then a sustained 75 °C used to latch at 40 forever.
+        // Regression: 40 °C then a sustained 75 °C used to latch at 40 forever.
         var filter = TemperatureFilter.dieTemperature()
         _ = filter.accept(40)
         XCTAssertEqual(filter.accept(75), 75)

@@ -2,7 +2,7 @@ import SwiftUI
 import Charts
 
 /// Equatable so SwiftUI skips this view while only the live values change: the history only
-/// changes every 30 s, but the view model publishes every second (P2-4). The rolling window
+/// changes every 30 s, but the view model publishes every second. The rolling window
 /// therefore advances with each new 30 s sample.
 struct TempHistoryChartView: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -53,7 +53,7 @@ struct TempHistoryChartView: View, Equatable {
     let history: [TempRecord]
     let compactLayout: Bool
     /// The fan target now (rounded by the view model), so "Now" doesn't wait for the next 30 s
-    /// history sample (UI-16).
+    /// history sample.
     var liveFanTargetPercent: Double? = nil
 
     @State private var hoveredTime: Date? = nil
@@ -69,7 +69,7 @@ struct TempHistoryChartView: View, Equatable {
         let time: Date
         let value: Double
         /// Lines are broken where samples are missing for longer than `maximumGap`
-        /// (app closed, sleep), instead of drawing a straight line across the gap (UI-7).
+        /// (app closed, sleep), instead of drawing a straight line across the gap.
         var segment = 0
     }
 
@@ -99,7 +99,7 @@ struct TempHistoryChartView: View, Equatable {
         return sensors
     }
 
-    // Built once: a DateFormatter is costly to create, and this is read on every redraw (P2-4).
+    // Built once: a DateFormatter is costly to create, and this is read on every redraw.
     private static let timeOnlyFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("HH:mm")
@@ -492,7 +492,7 @@ struct TempHistoryChartView: View, Equatable {
         }
     }
 
-    /// The user's clock (12 or 24 h), with the weekday in the 24 h window (UI-6).
+    /// The user's clock (12 or 24 h), with the weekday in the 24 h window.
     private var axisDateFormat: Date.FormatStyle {
         selectedTimeWindow == .twentyFourHours
             ? .dateTime.weekday(.abbreviated).hour().minute()

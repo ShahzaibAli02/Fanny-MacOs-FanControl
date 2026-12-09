@@ -2,7 +2,7 @@ import Foundation
 
 // The status the privileged side reports. Compiled into the app, the helper and the daemon,
 // so the three can't drift apart. The JSON form is the helper's stdout protocol
-// (CLAUDE.md invariant 6) and the daemon's XPC payload.
+// and the daemon's XPC payload.
 
 struct FanJSON: Codable, Identifiable, Equatable {
     let id: Int

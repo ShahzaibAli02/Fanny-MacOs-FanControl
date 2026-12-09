@@ -2,7 +2,7 @@
 //  main.swift
 //  Fan Control Helper CLI (setuid root after "Authorize")
 //
-//  stdout is a protocol channel (CLAUDE.md invariant 6): one JSON line for `get`, one
+//  stdout is a protocol channel: one JSON line for `get`, one
 //  SUCCESS:/ERROR: line for `set` and `reset`. Diagnostics go to stderr.
 //
 

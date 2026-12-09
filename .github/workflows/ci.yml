@@ -11,7 +11,7 @@ concurrency:
 
 # Hosted macOS arm64 runners kept cancelling jobs for capacity ("not acquired by Runner"),
 # so CI runs on the Intel image. The build job still cross-compiles the arm64 app; arm64
-# runs are checked on hardware (CLAUDE.md §8).
+# runs are checked on hardware.
 jobs:
   test:
     name: Unit tests

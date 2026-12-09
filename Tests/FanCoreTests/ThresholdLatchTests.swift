@@ -21,7 +21,7 @@ final class ThresholdLatchTests: XCTestCase {
     }
 
     /// The trace seen on an M1 Pro: a CPU reading 46–51 °C against a 50 °C rule must hold
-    /// the rule on instead of toggling it (P1-16).
+    /// the rule on instead of toggling it.
     func testNoisyIdleNearThresholdDoesNotToggle() {
         var latch = ThresholdLatch()
         let readings: [Double] = [50, 47, 46, 51, 46, 48, 46.5, 50.2, 46, 47]

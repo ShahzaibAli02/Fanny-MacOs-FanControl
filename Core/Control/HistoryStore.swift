@@ -1,7 +1,7 @@
 import Foundation
 
 /// Temperature history on disk: `~/Library/Application Support/<bundle id>/history.json`,
-/// written atomically on a background queue (KNOWN_ISSUES P2-3). It replaces the
+/// written atomically on a background queue. It replaces the
 /// `tempHistory` UserDefaults key, which is migrated once and then removed.
 ///
 /// Foundation-only so it can be unit-tested (see `Package.swift`).

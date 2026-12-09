@@ -1,7 +1,7 @@
 import Foundation
 
 /// The user-adjustable tuning of the rules engine ("Fan response" in the window).
-/// Persisted by `FanViewModel` under the UserDefaults keys named in CLAUDE.md §3.
+/// Persisted by `FanViewModel` in UserDefaults.
 struct ResponseSettings: Equatable {
     /// Slew limit while the command rises, in percentage points per second.
     var maximumRiseRatePercentPerSecond: Double = 6.0
@@ -30,7 +30,7 @@ enum RuleCommand: Equatable {
     case release
 }
 
-/// Highest-demand-wins evaluation of the enabled rules (CLAUDE.md §4, pipeline step 3).
+/// Highest-demand-wins evaluation of the enabled rules.
 enum RuleEvaluator {
     /// Demand of a curve rule: linear from `minSpeed` to `maxSpeed` across `minTemp…maxTemp`,
     /// clamped at both ends, and nil below `minTemp`. An empty or inverted temperature range
@@ -44,11 +44,11 @@ enum RuleEvaluator {
     }
 }
 
-/// The rules → command pipeline, steps 2–7 of CLAUDE.md §4: cooling hysteresis, threshold
+/// The rules → command pipeline, in order: cooling hysteresis, threshold
 /// latch, highest demand wins, deadband with cooling confirmation, slew limiter, emergency
 /// bypass, and the release back to macOS once demand is gone.
 ///
-/// Heat responses are never delayed (CLAUDE.md invariant 2): a rise passes the hysteresis at
+/// Heat responses are never delayed: a rise passes the hysteresis at
 /// once, a threshold switches on at once, and the deadband and confirmation only hold back
 /// *lower* demands. Only the slew limiter shapes a rise, and a demand ≥ 90 % bypasses it.
 ///

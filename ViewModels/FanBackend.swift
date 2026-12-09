@@ -1,9 +1,9 @@
 import Foundation
 import ServiceManagement
 
-/// The privileged side the app talks to: the Phase 3 daemon when it is approved, otherwise
+/// The privileged side the app talks to: the daemon when it is approved, otherwise
 /// the legacy setuid helper. Every method blocks and has a time limit; call them off the
-/// main thread (CLAUDE.md §7).
+/// main thread.
 protocol FanBackend: AnyObject {
     /// Shown in diagnostics.
     var name: String { get }
@@ -68,7 +68,7 @@ final class SetuidHelperBackend: FanBackend {
     func renewLease() -> Bool { true }
 }
 
-// MARK: - Daemon (Phase 3)
+// MARK: - Daemon
 
 /// `fancontrold`, registered with `SMAppService.daemon` and reached over XPC. It releases the
 /// fans by itself when the lease runs out or this connection closes, so a crash or `kill -9`

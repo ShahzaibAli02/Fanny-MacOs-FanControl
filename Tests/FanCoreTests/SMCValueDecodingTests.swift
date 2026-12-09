@@ -24,7 +24,7 @@ final class SMCValueDecodingTests: XCTestCase {
     }
 
     func testSignedFixedPointNegative() {
-        // −5 °C in sp78 = −1280 = 0xFB00 (P1-12: was decoded as 251)
+        // −5 °C in sp78 = −1280 = 0xFB00 (was decoded as 251)
         XCTAssertEqual(SMCValueDecoding.decode(dataType: "sp78", bytes: [0xFB, 0x00]), -5)
         XCTAssertEqual(SMCValueDecoding.decode(dataType: "spf0", bytes: [0xFF, 0xFF]), -1)
     }

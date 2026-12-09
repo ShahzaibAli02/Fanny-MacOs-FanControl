@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Main window
 
-/// Top to bottom (CLAUDE.md §6): who controls the fans and the state now, authorization if
+/// Top to bottom: who controls the fans and the state now, authorization if
 /// needed, the fans, the history, the rules. App settings live in the Settings window.
 struct ContentView: View {
     @ObservedObject var viewModel: FanViewModel
@@ -16,7 +16,7 @@ struct ContentView: View {
                     header
                     ControlBanners(viewModel: viewModel)
 
-                    // Shown first so a first launch sees it without scrolling (UI-12).
+                    // Shown first so a first launch sees it without scrolling.
                     if !viewModel.isAuthorized {
                         AuthorizationCard(viewModel: viewModel)
                     }

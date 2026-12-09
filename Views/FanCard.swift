@@ -19,7 +19,7 @@ struct FanCard: View {
         _sliderValue = State(initialValue: Double(FanViewModel.manualStartSpeed(for: fan)))
     }
 
-    /// Mode 3 (seen on Apple Silicon) is automatic too, so only a forced mode shows Manual (P1-10).
+    /// Mode 3 (seen on Apple Silicon) is automatic too, so only a forced mode shows Manual.
     private var isManual: Bool { !FanMath.isAutomaticMode(fan.mode) }
 
     /// A safe slider range even if the SMC reports an inverted one.
@@ -57,7 +57,7 @@ struct FanCard: View {
                 sliderValue = Double(FanViewModel.manualStartSpeed(for: fan))
             }
         }
-        // Entering Manual starts from the fan's current speed, not 0 (UI-3).
+        // Entering Manual starts from the fan's current speed, not 0.
         .onChange(of: isManual) { _, nowManual in
             if nowManual && !isEditingSlider {
                 sliderValue = Double(FanViewModel.manualStartSpeed(for: fan))
@@ -112,7 +112,7 @@ struct FanCard: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            // Writes need authorization (UI-1).
+            // Writes need authorization.
             .disabled(!viewModel.isAuthorized)
         }
     }

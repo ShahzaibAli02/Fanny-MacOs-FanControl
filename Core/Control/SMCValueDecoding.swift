@@ -37,14 +37,13 @@ enum SMCValueDecoding {
             return Double((Int(bytes[0]) << 6) + (Int(bytes[1]) >> 2))
         default:
             guard let fractionBits = signedFractionBits[dataType], bytes.count >= 2 else { return nil }
-            // Signed (KNOWN_ISSUES P1-12): the old code read these as unsigned.
+            // Signed: the old code read these as unsigned.
             let raw = Int16(bitPattern: UInt16(bytes[0]) << 8 | UInt16(bytes[1]))
             return Double(raw) / Double(1 << fractionBits)
         }
     }
 
-    /// The Intel `FS! ` bitmask with fan `fan` forced or released; bit n is fan n
-    /// (KNOWN_ISSUES P1-11). Nil when the fan doesn't fit in the 16-bit mask.
+    /// The Intel `FS! ` bitmask with fan `fan` forced or released; bit n is fan n. Nil when the fan doesn't fit in the 16-bit mask.
     static func forcedFanMask(current: UInt16, fan: Int, forced: Bool) -> UInt16? {
         guard (0..<16).contains(fan) else { return nil }
         let bit = UInt16(1) << UInt16(fan)

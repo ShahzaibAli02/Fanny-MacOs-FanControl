@@ -21,10 +21,9 @@ struct HelperRunResult {
 }
 
 /// Runs the helper with a hard time limit, so a hung helper can never stall polling or the
-/// fan-write queue (KNOWN_ISSUES P0-5). On timeout it sends SIGTERM, then SIGKILL after
+/// fan-write queue. On timeout it sends SIGTERM, then SIGKILL after
 /// `killGrace`. stdout is read while the process runs, so a full pipe can't block it.
-/// The helper's stderr goes to the app's stderr and never into the stdout data
-/// (CLAUDE.md invariant 6).
+/// The helper's stderr goes to the app's stderr and never into the stdout data.
 ///
 /// Blocking: call it off the main thread. Foundation-only so it can be unit-tested.
 enum HelperProcess {

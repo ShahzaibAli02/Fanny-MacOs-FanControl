@@ -2,7 +2,7 @@
 
 ## 3.0.0 (unreleased)
 
-Not yet verified on hardware as a whole; see [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+Not yet verified on hardware as a whole.
 
 ### Safety
 - **Privileged service (`fancontrold`)** registered with `SMAppService`: it accepts only the

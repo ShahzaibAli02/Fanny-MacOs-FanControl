@@ -34,7 +34,7 @@ final class FanMathTests: XCTestCase {
         }
     }
 
-    /// The M1 Pro ranges seen in testing: fan 0 is 1200–5779, fan 1 is 1200–6241 (P1-3).
+    /// The M1 Pro ranges seen in testing: fan 0 is 1200–5779, fan 1 is 1200–6241.
     func testLinkedFanMatchesTheSamePercentageOfItsOwnRange() {
         func matched(_ rpm: Int) -> Int {
             FanMath.rpm(matching: rpm, sourceMinimum: 1200, sourceMaximum: 5779,
@@ -63,7 +63,7 @@ final class FanMathTests: XCTestCase {
     }
 
     func testManualStartUsesActualSpeedWhenTargetIsZero() {
-        // Apple Silicon reports a target of 0 in Auto (UI-3: the slider showed a negative %).
+        // Apple Silicon reports a target of 0 in Auto (the slider used to show a negative %).
         XCTAssertEqual(FanMath.manualStartRPM(target: 0, current: 2400, minimum: 1200, maximum: 5779), 2400)
     }
 

@@ -120,7 +120,7 @@ final class FanAnimationView: NSView {
         guard !bounds.isEmpty else { return }
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let radius = min(bounds.width, bounds.height) / 2
-        // The blade offsets were tuned for a 40 pt radius; scale them with the view (UI-9).
+        // The blade offsets were tuned for a 40 pt radius; scale them with the view.
         let k = radius / 40
 
         ringLayer.path = CGPath(
@@ -214,7 +214,7 @@ final class FanAnimationView: NSView {
         fanLayer.add(rotation, forKey: "fanRotation")
     }
 
-    /// Reduce Motion stops the spin; the RPM next to it still shows the speed (CLAUDE.md §6).
+    /// Reduce Motion stops the spin; the RPM next to it still shows the speed.
     private func observeApplicationActivity() {
         notificationObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
@@ -228,7 +228,7 @@ final class FanAnimationView: NSView {
     private var occlusionObserver: NSObjectProtocol?
 
     /// Pauses while the window is hidden or fully covered, not merely while the app is
-    /// inactive, so a visible unfocused window still shows a turning fan (UI-10).
+    /// inactive, so a visible unfocused window still shows a turning fan.
     private func observeWindowOcclusion() {
         if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
         occlusionObserver = nil

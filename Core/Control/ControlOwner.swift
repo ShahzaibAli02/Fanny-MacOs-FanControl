@@ -1,6 +1,6 @@
 import Foundation
 
-/// Who decides the fan speeds right now (CLAUDE.md invariant 5; KNOWN_ISSUES P1-8).
+/// Who decides the fan speeds right now.
 ///
 /// - `system`: macOS's own thermal controller; the app forces nothing.
 /// - `manual`: the user picked a mode or speed; the rules engine is off.

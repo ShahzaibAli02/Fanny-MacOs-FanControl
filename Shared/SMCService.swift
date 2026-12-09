@@ -1,7 +1,7 @@
 import Foundation
 
 /// The privileged operations, shared by `smc-helper` and `fancontrold` so both validate and
-/// act the same way (CLAUDE.md invariant 7). Every function talks to the SMC directly and
+/// act the same way. Every function talks to the SMC directly and
 /// may block for tens of seconds (the Apple Silicon unlock): never call it on the main thread.
 enum SMCService {
     /// Fan ids stay below 10, because SMC keys are four characters.
@@ -17,11 +17,11 @@ enum SMCService {
     static let batteryKeys = ["TB0T", "TB1T", "TB2T", "Tw0P", "Ts0P", "Th0H"]
 
     /// Fans and temperatures. A missing or zero `FNum` (fanless Mac) gives no fans but still
-    /// reports temperatures (KNOWN_ISSUES P1-5).
+    /// reports temperatures.
     static func status(_ smc: SMC = .shared) -> SystemStatusJSON {
         var fans: [FanJSON] = []
         for i in 0..<fanCount(smc) {
-            // 0 RPM (a fan stopped at idle) and a 0 target are real values (P1-6).
+            // 0 RPM (a fan stopped at idle) and a 0 target are real values.
             fans.append(FanJSON(
                 id: i,
                 name: smc.getStringValue("F\(i)ID") ?? "Fan \(i)",

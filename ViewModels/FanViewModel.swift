@@ -15,7 +15,7 @@ class FanViewModel: ObservableObject {
     private let historyStore = HistoryStore(
         fileURL: HistoryStore.defaultFileURL(bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.pair.FanControl")
     )
-    /// Rule edits are saved 0.5 s after the last change, not on every slider tick (UI-15).
+    /// Rule edits are saved 0.5 s after the last change, not on every slider tick.
     private var pendingRulesSave: DispatchWorkItem? = nil
     
     @Published var isAuthorized: Bool = false
@@ -23,21 +23,21 @@ class FanViewModel: ObservableObject {
     @Published var errorMessage: String? = nil
     @Published var isPollingActive: Bool = false
     @Published var isAutoStart: Bool = SMAppService.mainApp.status == .enabled
-    /// Why the last login-item change failed, if it did (P1-14).
+    /// Why the last login-item change failed, if it did.
     @Published var autoStartError: String? = nil
 
-    /// Who decides the fan speeds now (CLAUDE.md invariant 5). Shown in the window and menu.
+    /// Who decides the fan speeds now. Shown in the window and menu.
     @Published private(set) var controlOwner: ControlOwner = .system {
         didSet { updateActivityAssertion() }
     }
-    /// The last failed fan write, shown as a banner until a write succeeds (P1-1).
+    /// The last failed fan write, shown as a banner until a write succeeds.
     @Published private(set) var fanCommandError: String? = nil
     /// A one-off explanation of an automatic change of control, such as rules paused by a
     /// manual action or fans released after sensor loss.
     @Published var controlNotice: String? = nil
-    /// True while fan writes are queued or running, so the UI can show progress (UI-2).
+    /// True while fan writes are queued or running, so the UI can show progress.
     @Published private(set) var isApplyingFanCommand = false
-    /// True when no valid temperature has arrived for a few seconds (P0-5).
+    /// True when no valid temperature has arrived for a few seconds.
     @Published private(set) var isSensorDataStale = false
     @Published var runInAccessoryMode: Bool = UserDefaults.standard.bool(forKey: "runInAccessoryMode") {
         didSet {
@@ -147,15 +147,15 @@ class FanViewModel: ObservableObject {
     private var ruleController = RuleController()
     private var wasRuleApplied: Bool { ruleController.isApplied }
     /// Fan writes run one at a time; only the latest pending command per fan is kept, and a
-    /// reset drops pending sets (CLAUDE.md invariant 4). Accessed on the main thread only.
+    /// reset drops pending sets. Accessed on the main thread only.
     private var fanCommands = FanCommandCoalescer()
     private let fanCommandQueue = DispatchQueue(label: "com.pair.FanControl.fan-commands", qos: .userInitiated)
 
-    /// Sample validation per sensor; accepts a real level change instead of freezing (P0-2).
+    /// Sample validation per sensor; accepts a real level change instead of freezing.
     private var cpuFilter = TemperatureFilter.dieTemperature()
     private var gpuFilter = TemperatureFilter.dieTemperature()
     private var batteryFilter = TemperatureFilter.batteryTemperature()
-    /// Time since the last valid sample; forced fans are released after 10 s without one (P0-5).
+    /// Time since the last valid sample; forced fans are released after 10 s without one.
     private var sensorWatchdog = SensorWatchdog(now: Date())
     private var didReleaseForSensorLoss = false
 
@@ -207,7 +207,7 @@ class FanViewModel: ObservableObject {
     private var isTerminating = false
     private var terminationCompletion: (() -> Void)? = nil
 
-    /// Keeps App Nap from slowing the control loop while the app forces the fans (P0-3).
+    /// Keeps App Nap from slowing the control loop while the app forces the fans.
     private var controlActivity: NSObjectProtocol? = nil
 
     private var timer: Timer? = nil
@@ -221,7 +221,7 @@ class FanViewModel: ObservableObject {
     /// authorized, else nil (read-only: nothing can be forced).
     private(set) var backend: FanBackend? = nil
     private let daemonBackend = DaemonBackend()
-    /// Registration state of the Phase 3 daemon, shown by the authorization card.
+    /// Registration state of the daemon, shown by the authorization card.
     @Published private(set) var daemonStatus: SMAppService.Status = .notRegistered
     private var authorizationCheckCountdown = 0
     /// Set while a lease renewal is in flight, so a slow daemon doesn't stack calls.
@@ -356,7 +356,7 @@ class FanViewModel: ObservableObject {
         guard !isTerminating else { return }
         let interval = pollingInterval
         // Added in `.common` mode so the poll keeps running while a menu is open or a slider
-        // is dragged (event-tracking mode); `scheduledTimer` only runs in default mode (P0-3).
+        // is dragged (event-tracking mode); `scheduledTimer` only runs in default mode.
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             self?.pollTick()
         }
@@ -408,7 +408,7 @@ class FanViewModel: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async {
             // Each backend applies its own time limit, so a hung helper or daemon can't stop
-            // polling (P0-5).
+            // polling.
             let decoded = statusBackend.fetchStatus()
             DispatchQueue.main.async {
                 self.isStatusUpdateInProgress = false
@@ -530,12 +530,12 @@ class FanViewModel: ObservableObject {
         didReleaseForSensorLoss = true
 
         // Without readings the rules can't react to heat and a manual speed may no longer fit
-        // the load, so macOS takes over (CLAUDE.md invariant 1). The rules engine stays on and
+        // the load, so macOS takes over. The rules engine stays on and
         // resumes when readings return; a manual setting ends.
         perform(ownership.sensorDataLost())
     }
 
-    // MARK: - Sleep and wake (P0-6)
+    // MARK: - Sleep and wake
 
     private func observeSleepAndWake() {
         let center = NSWorkspace.shared.notificationCenter
@@ -575,7 +575,7 @@ class FanViewModel: ObservableObject {
         updateStatus()
     }
 
-    // MARK: - Termination (P0-1)
+    // MARK: - Termination
 
     /// Hands the fans back to macOS before the app quits.
     ///
@@ -636,7 +636,7 @@ class FanViewModel: ObservableObject {
         }
         fanCommandQueue.async {
             // Each backend has a time limit, so a hung call can't hold up the commands queued
-            // behind it, above all a reset (P0-5).
+            // behind it, above all a reset.
             let result = backend.perform(command)
             DispatchQueue.main.async {
                 self.fanCommandDidFinish(command, failure: result.failure, status: result.status)
@@ -653,7 +653,7 @@ class FanViewModel: ObservableObject {
         }
     }
 
-    /// Surfaces a write result (CLAUDE.md invariant 5) and keeps a failed write from
+    /// Surfaces a write result and keeps a failed write from
     /// leaving fans in an unknown forced state.
     private func fanCommandDidFinish(_ command: FanCommand, failure: String?, status: String) {
         guard let failure else {
@@ -685,7 +685,7 @@ class FanViewModel: ObservableObject {
 
     // MARK: - Manual control
 
-    /// Manual actions need the authorized helper; say so instead of failing silently (UI-1).
+    /// Manual actions need the authorized helper; say so instead of failing silently.
     private func canWriteFans() -> Bool {
         guard isAuthorized else {
             fanCommandError = L10n.text("Authorize the helper before changing the fans.")
@@ -700,8 +700,7 @@ class FanViewModel: ObservableObject {
     }
 
     /// The RPM a fan starts at when it switches to Manual: its current target, or its actual
-    /// speed when the target isn't meaningful (0 in Auto on Apple Silicon), within its range
-    /// (P1-2, UI-3).
+    /// speed when the target isn't meaningful (0 in Auto on Apple Silicon), within its range.
     static func manualStartSpeed(for fan: FanJSON) -> Int {
         FanMath.manualStartRPM(
             target: fan.targetSpeed,
@@ -728,7 +727,7 @@ class FanViewModel: ObservableObject {
         if FanMath.isAutomaticMode(mode) {
             if ownership.setAutomatic(fanIDs: targets.map(\.id)) {
                 // The last manual fan went back to Auto: a full reset also ends the Apple
-                // Silicon fan-test unlock (P1-4) and returns control to macOS.
+                // Silicon fan-test unlock and returns control to macOS.
                 resetAll()
             } else {
                 takeManualControl()
@@ -749,7 +748,7 @@ class FanViewModel: ObservableObject {
         if linkedFans, let source = fans.first(where: { $0.id == fanId }) {
             for fan in fans {
                 // Linked fans follow the same percentage of their own range, so a fan with a
-                // wider range isn't capped at the other fan's maximum (P1-3).
+                // wider range isn't capped at the other fan's maximum.
                 let linkedSpeed = fan.id == fanId
                     ? speed
                     : FanMath.rpm(
@@ -766,8 +765,7 @@ class FanViewModel: ObservableObject {
         }
     }
 
-    /// The user's Reset: every fan back to macOS, and the rules engine off
-    /// (CLAUDE.md invariant 1).
+    /// The user's Reset: every fan back to macOS, and the rules engine off.
     func resetAll() {
         perform(ownership.reset(ruleWasApplied: wasRuleApplied))
     }
@@ -911,7 +909,7 @@ class FanViewModel: ObservableObject {
         isAutoStart = SMAppService.mainApp.status == .enabled
     }
 
-    // MARK: - App Nap (P0-3)
+    // MARK: - App Nap
 
     private func updateActivityAssertion() {
         if controlOwner == .system {

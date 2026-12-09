@@ -1,9 +1,9 @@
 import Foundation
 
-/// Tracks how long ago the last valid sensor sample arrived (KNOWN_ISSUES P0-5).
+/// Tracks how long ago the last valid sensor sample arrived.
 ///
 /// After `staleAfter` seconds the UI says the data is stale. After `releaseAfter` seconds the
-/// app must stop forcing the fans and hand them back to macOS (CLAUDE.md invariant 1): without
+/// app must stop forcing the fans and hand them back to macOS: without
 /// readings the rules can't react to heat, and a manual speed could be wrong for the load.
 ///
 /// Foundation-only so it can be unit-tested.

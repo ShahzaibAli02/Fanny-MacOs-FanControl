@@ -24,7 +24,7 @@ enum FanMath {
 
     /// The RPM on another fan that matches `rpm` on the source fan, as the same percentage of
     /// each fan's own range. Linked fans use this so a fan with a wider range isn't capped at
-    /// the other fan's maximum (KNOWN_ISSUES P1-3). An empty source range maps to the
+    /// the other fan's maximum. An empty source range maps to the
     /// target's minimum.
     static func rpm(
         matching rpm: Int,
@@ -44,7 +44,7 @@ enum FanMath {
         mode == 0 || mode == 3
     }
 
-    /// The RPM a fan starts at when the user switches it to Manual (KNOWN_ISSUES P1-2, UI-3):
+    /// The RPM a fan starts at when the user switches it to Manual:
     /// its current target when that lies within the range, otherwise its actual speed (the
     /// target reads 0 in Auto on Apple Silicon), clamped to the range. An inverted range
     /// returns `minimum`.

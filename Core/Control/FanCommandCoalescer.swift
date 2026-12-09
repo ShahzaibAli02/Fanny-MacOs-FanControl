@@ -23,8 +23,7 @@ enum FanCommand: Equatable {
 ///
 /// - Only the **latest** pending command per fan is kept. A rule ramp or repeated presets
 ///   produce one helper call per fan per drain instead of one per step.
-/// - A `reset` drops every pending `set`, so a stale `set` can never land after it
-///   (CLAUDE.md invariant 4). Commands submitted after the reset run after it.
+/// - A `reset` drops every pending `set`, so a stale `set` can never land after it. Commands submitted after the reset run after it.
 ///
 /// The caller owns the actual execution: when `submit` returns true it starts a drain loop
 /// that calls `next()` until it returns nil, running each command serially.

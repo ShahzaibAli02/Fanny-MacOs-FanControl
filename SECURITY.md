@@ -47,7 +47,7 @@ Nothing runs in the kernel. Both use the existing AppleSMC IOKit interface.
   line to stdout, and is setuid root, so any local user who can run it can change the fans. This is
   the main reason it is being replaced by the daemon.
 
-**Known limits** (also in [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md))
+**Known limits**
 - The app is not App-Sandboxed while the setuid fallback exists.
 - A client allowed to connect can still set a low fan speed; macOS's own thermal protection
   (throttling and shutdown) stays in place underneath.

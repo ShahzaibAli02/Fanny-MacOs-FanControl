@@ -20,8 +20,7 @@ enum OwnershipNotice: Equatable {
     case rulesOffAfterWriteFailures
 }
 
-/// Who controls the fans, and the transitions between owners (CLAUDE.md §4 "Who controls the
-/// fans"). Pure state: the view model carries out the returned effects. Unit-tested.
+/// Who controls the fans, and the transitions between owners. Pure state: the view model carries out the returned effects. Unit-tested.
 struct ControlOwnership: Equatable {
     static let maximumConsecutiveWriteFailures = 3
 

@@ -6,7 +6,7 @@ import Foundation
 /// never delayed. Once on, it stays on until the temperature falls to
 /// `threshold − hysteresis`. Without this latch a sensor that idles near the threshold
 /// (for example a CPU reading 46–51 °C against a 50 °C rule) switches the rule on and off
-/// every few seconds and the fans surge (KNOWN_ISSUES P1-16).
+/// every few seconds and the fans surge.
 ///
 /// Foundation-only so it can be unit-tested (see `Package.swift`).
 struct ThresholdLatch {

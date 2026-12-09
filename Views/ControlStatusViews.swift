@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Who controls the fans, plus live state: writes in progress and stale sensor data
-/// (CLAUDE.md invariant 5; KNOWN_ISSUES P1-8, UI-2).
+/// Who controls the fans, plus live state: writes in progress and stale sensor data.
 struct ControlStatusPill: View {
     @ObservedObject var viewModel: FanViewModel
 
@@ -40,8 +39,7 @@ struct ControlStatusPill: View {
     }
 }
 
-/// Fan write failures and automatic changes of control, shown above everything else
-/// (KNOWN_ISSUES P1-1).
+/// Fan write failures and automatic changes of control, shown above everything else.
 struct ControlBanners: View {
     @ObservedObject var viewModel: FanViewModel
 

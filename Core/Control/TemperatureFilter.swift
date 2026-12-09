@@ -4,13 +4,13 @@ import Foundation
 ///
 /// - Samples outside `bounds`, missing, or not finite are ignored and the last accepted value
 ///   is kept, but only for `missedSampleLimit` samples in a row. After that the sensor counts
-///   as lost and the filter returns nil, so a rule never acts on a frozen reading (P0-5).
+///   as lost and the filter returns nil, so a rule never acts on a frozen reading.
 /// - A **rise** is always accepted at once, however large: a false high only makes the fans
-///   faster, while delaying a real rise would delay cooling (CLAUDE.md invariant 2).
+///   faster, while delaying a real rise would delay cooling.
 /// - A **fall** larger than `maximumStep` is held until `confirmationSamples` consecutive
 ///   samples agree with each other (within `maximumStep`). The old filter rejected such a
 ///   sample and every later one, so a real drop, or a rise after a bad low sample, could
-///   latch the reading for good (KNOWN_ISSUES P0-2).
+///   latch the reading for good.
 ///
 /// Foundation-only so it can be unit-tested.
 struct TemperatureFilter {

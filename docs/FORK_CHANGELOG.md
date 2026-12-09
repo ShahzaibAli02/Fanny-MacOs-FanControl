@@ -343,17 +343,16 @@ exists, because `hdiutil create` is deprecated on current macOS, and with
 
 The helper's stdout carries only its JSON or status line: `SMC` diagnostics now
 go to stderr, and the app no longer merges the helper's stderr into the JSON it
-decodes (formerly KNOWN_ISSUES P1-7).
+decodes.
 
 Fixes from hardware testing on an M1 Pro MacBook Pro (macOS 27.2.1):
 
-- **Threshold rules no longer hunt** (formerly P1-16). With "CPU ≥ 50 °C → 80%" and
+- **Threshold rules no longer hunt**. With "CPU ≥ 50 °C → 80%" and
   the CPU idling at 46–51 °C, the rule switched on and off every 15–30 s and the
   fans cycled between about 58% and 80%. Each threshold rule now latches: on at
   the threshold, off only at threshold − hysteresis (`Core/Control/ThresholdLatch.swift`).
-- **Linked fans follow the same percentage** of each fan's own range (formerly
-  P1-3). Fan 1 (1200–6241 RPM) was capped at fan 0's 5779 RPM maximum.
-- **Fan writes are serialized and coalesced** (formerly P0-4) by
+- **Linked fans follow the same percentage** of each fan's own range. Fan 1 (1200–6241 RPM) was capped at fan 0's 5779 RPM maximum.
+- **Fan writes are serialized and coalesced** by
   `Core/Control/FanCommandCoalescer.swift`: one helper call at a time, only the
   latest command per fan, and a reset drops pending sets so a stale set can't
   land after it. Writes no longer trigger a status refresh: each refresh re-ran
@@ -361,7 +360,7 @@ Fixes from hardware testing on an M1 Pro MacBook Pro (macOS 27.2.1):
   back into themselves (up to 387 helper calls per minute were measured). Rules
   now run once per one-second poll, so a ramp writes each fan at most once per
   second and a steady command writes nothing.
-- **Helper calls have a time limit** (part of P0-5), in `Core/Control/HelperProcess.swift`:
+- **Helper calls have a time limit**, in `Core/Control/HelperProcess.swift`:
   `get` 3 s, `set` 45 s (the Apple Silicon unlock can take about 38 s), `reset` 30 s.
   A helper that overruns gets SIGTERM, then SIGKILL after 1 s. Without the limit, a hung
   `get` stopped polling for good, and with writes now serialized a hung `set` would also
@@ -371,39 +370,39 @@ Fixes from hardware testing on an M1 Pro MacBook Pro (macOS 27.2.1):
 
 Not yet tested on hardware; see the PR's hardware table.
 
-- **Who controls the fans is explicit** (formerly P1-8). `ControlOwner` is `macOS`,
+- **Who controls the fans is explicit**. `ControlOwner` is `macOS`,
   `Manual` or `Rules`, shown in a pill in the window header and at the top of the menu.
   A manual change (mode, slider, preset, menu preset) while rules are on turns the rules
   engine off and says so, instead of being overwritten at the engine's next step. Turning
   rules on releases a manual setting first; Reset All also turns rules off.
-- **Quitting releases the fans** (most of P0-1). Quit, logout, `kill` (SIGTERM), Ctrl-C and
+- **Quitting releases the fans**. Quit, logout, `kill` (SIGTERM), Ctrl-C and
   SIGHUP go through `applicationShouldTerminate`, which queues `reset` and waits for it (up to
   20 s). Crashes and `kill -9` can't run code: the next launch releases fans it finds forced.
-- **Readings can't freeze** (formerly P0-2). `TemperatureFilter` accepts any rise at once and
+- **Readings can't freeze**. `TemperatureFilter` accepts any rise at once and
   a fall of more than 25 °C (battery 8 °C) after 3 consistent samples, instead of rejecting
   every later sample. History cleaning uses the same filter.
-- **Sensor loss releases the fans** (formerly P0-5). With no valid sample for 5 s the window
+- **Sensor loss releases the fans**. With no valid sample for 5 s the window
   and menu say the data is stale; after 10 s while the app forces the fans, they go back to
   macOS. A single lost sensor reads empty after 10 samples, so its rules stop acting on a
   frozen value.
-- **Sleep and wake** (most of P0-6). Fans are released before sleep; after wake the filters
+- **Sleep and wake**. Fans are released before sleep; after wake the filters
   and controller restart, a manual setting is re-applied and fans left forced are released.
-- **Polling keeps running with a menu open or a slider held** (formerly P0-3): the timer runs
+- **Polling keeps running with a menu open or a slider held**: the timer runs
   in `.common` run-loop mode, and App Nap is held off while the app forces the fans.
-- **Write failures are shown** (formerly P1-1) in a banner. A failed `set` hands the fans
+- **Write failures are shown** in a banner. A failed `set` hands the fans
   back; three in a row turn the rules engine off.
-- **Fanless Macs** (formerly P1-5, P1-6): the helper reports `"fans":[]` with temperatures,
+- **Fanless Macs**: the helper reports `"fans":[]` with temperatures,
   and the window says "This Mac has no fans" instead of loading forever.
 - **SMC decoding** moved to `Core/Control/SMCValueDecoding.swift` (unit-tested): signed
-  `sp**` types (formerly P1-12), and an `FS!` bitmask that works for any fan and no longer
-  clears a fan that is already forced (formerly P1-11).
-- **UI fixes:** controls are disabled until the helper is authorized (UI-1); a spinner shows
-  writes in progress (UI-2); Manual starts at the fan's current speed instead of its minimum,
-  so the slider no longer shows a negative percentage (P1-2, UI-3); the menu bar text uses
-  fixed-width digits (UI-4); mode 3 shows as Auto (P1-10); "Open Fan Control Center" reopens a
-  closed window (P1-9); login-item errors are shown (P1-14); the rules card follows the compact
-  padding (P1-15); accessory mode is applied before launch, so the Dock icon doesn't flash (UI-11).
-- **Apple Silicon `Ftst`** (part of P1-4): when the last manual fan goes back to Auto the app
+  `sp**` types, and an `FS!` bitmask that works for any fan and no longer
+  clears a fan that is already forced.
+- **UI fixes:** controls are disabled until the helper is authorized; a spinner shows
+  writes in progress; Manual starts at the fan's current speed instead of its minimum,
+  so the slider no longer shows a negative percentage; the menu bar text uses
+  fixed-width digits; mode 3 shows as Auto; "Open Fan Control Center" reopens a
+  closed window; login-item errors are shown; the rules card follows the compact
+  padding; accessory mode is applied before launch, so the Dock icon doesn't flash.
+- **Apple Silicon `Ftst`**: when the last manual fan goes back to Auto the app
   sends a full `reset`, which also writes `Ftst=0`.
 
 ### Phase 2 hardware follow-up (M1 Pro, 2026-12-09)

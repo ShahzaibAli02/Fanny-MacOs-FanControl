@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Owns the view model so it exists before any scene, and hands the fans back to macOS
-/// before the app quits (KNOWN_ISSUES P0-1).
+/// before the app quits.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let viewModel = FanViewModel()
 
@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isWaitingToTerminate = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // Before any window appears, so the Dock icon doesn't flash in accessory mode (UI-11).
+        // Before any window appears, so the Dock icon doesn't flash in accessory mode.
         viewModel.applyActivationPolicy()
         // build.sh makes AppIcon.icns (used by Finder and the Dock automatically); an older
         // bundle may carry only the PNG.
@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `kill` (SIGTERM), Ctrl-C (SIGINT) and a closed terminal (SIGHUP) quit through
     /// `applicationShouldTerminate`, so they release the fans too. `kill -9` and crashes
     /// can't be handled in-process; the next launch releases fans left forced, and the
-    /// Phase 3 daemon closes the gap.
+    /// privileged daemon (when approved) releases them within a few seconds.
     private func installTerminationSignalHandlers() {
         for signalNumber in [SIGTERM, SIGINT, SIGHUP] {
             signal(signalNumber, SIG_IGN)
@@ -118,7 +118,7 @@ private struct MenuBarLabel: View {
         HStack(spacing: 4) {
             Image(systemName: "fanblades")
             if let title = viewModel.menuBarTitle {
-                // Fixed-width digits keep the item from changing width every second (UI-4).
+                // Fixed-width digits keep the item from changing width every second.
                 Text(verbatim: title)
                     .monospacedDigit()
             }
@@ -155,7 +155,7 @@ private struct MenuBarPanel: View {
 
             Divider()
 
-            // Writes need authorization (UI-1); a fanless Mac has nothing to set.
+            // Writes need authorization; a fanless Mac has nothing to set.
             HStack(spacing: Theme.Spacing.xs) {
                 preset("20%", 0.20)
                 preset("50%", 0.50)
@@ -206,7 +206,7 @@ private struct MenuBarPanel: View {
         .controlSize(.small)
     }
 
-    /// Brings the main window forward, reopening it if it was closed (P1-9).
+    /// Brings the main window forward, reopening it if it was closed.
     private func openMainWindow() {
         dismiss()
         NSApp.activate(ignoringOtherApps: true)
@@ -247,7 +247,7 @@ private struct MiniFanGauge: View {
 }
 
 extension ControlOwner {
-    /// Who controls the fans, for the window header and the menu (CLAUDE.md invariant 5).
+    /// Who controls the fans, for the window header and the menu.
     var menuDescription: String {
         switch self {
         case .system: return L10n.text("Fans controlled by macOS")

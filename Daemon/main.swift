@@ -1,8 +1,8 @@
 //
-//  fancontrold: the privileged fan-control daemon (Phase 3).
+//  fancontrold: the privileged fan-control daemon.
 //
 //  Registered by the app with SMAppService.daemon and started by launchd on demand. It owns
-//  the SMC for writes and keeps the fans safe without the app's help (CLAUDE.md invariant 1):
+//  the SMC for writes and keeps the fans safe without the app's help:
 //    - on start, it hands every fan back to macOS (a crash or reboot never leaves them forced);
 //    - while a fan is forced, the app must renew a lease; when the lease runs out (app hung,
 //      crashed, or killed with -9) or the app's connection closes, it resets the fans.

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Design tokens (CLAUDE.md §6): spacing, radii, colors with one meaning each, and the
+/// Design tokens: spacing, radii, colors with one meaning each, and the
 /// card surface. Views use these instead of raw numbers and hues.
 enum Theme {
     enum Spacing {
@@ -75,7 +75,7 @@ extension View {
 }
 
 /// A temperature in the user's preferred unit (°C or °F from the locale), formatted for
-/// their locale (UI-5). Values are always stored in °C.
+/// their locale. Values are always stored in °C.
 enum TemperatureText {
     private static let formatter: MeasurementFormatter = {
         let formatter = MeasurementFormatter()

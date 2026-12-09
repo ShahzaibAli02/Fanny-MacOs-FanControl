@@ -48,7 +48,7 @@ The fans go back to macOS automatic control when:
 - a fan write fails (three failures in a row also turn the rules off).
 
 The app never claims to reproduce Apple's own fan curve, which is private.
-See [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) for what is not yet verified on hardware.
+The privileged service and the redesigned interface still need to be verified on hardware.
 
 ## Requirements
 
@@ -102,14 +102,13 @@ Fan Control.app ── XPC ──▶ fancontrold (root, launchd)  ──▶ Appl
 - **`smc-helper`** is the older fallback, used until the service is verified on hardware.
 - Nothing runs in the kernel: the app uses the existing AppleSMC interface.
 
-Code layout and design rules are in [CLAUDE.md](CLAUDE.md); the plan is in
-[docs/ROADMAP.md](docs/ROADMAP.md).
+Pure control logic lives in `Core/Control/` (Foundation only, unit-tested with `swift test`);
+the privileged code is in `Shared/`, `Daemon/` and `Helper/`.
 
 ## Changelog and history
 
 - [CHANGELOG.md](CHANGELOG.md): changes by version.
-- [docs/FORK_CHANGELOG.md](docs/FORK_CHANGELOG.md): the detailed record of this fork's earlier
-  work, kept as written for the upstream maintainers.
+- [docs/FORK_CHANGELOG.md](docs/FORK_CHANGELOG.md): the detailed record of earlier contributions.
 - [docs/LOCALIZATION.md](docs/LOCALIZATION.md): translations.
 
 ## Security
@@ -118,5 +117,4 @@ See [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE). This is a fork of
-[ShahzaibAli02/Fanny-MacOs-FanControl](https://github.com/ShahzaibAli02/Fanny-MacOs-FanControl).
+MIT. See [LICENSE](LICENSE).

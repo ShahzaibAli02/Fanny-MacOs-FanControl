@@ -214,7 +214,7 @@ public class SMC {
     /// An all-zero payload returns nil unless `allowZero` is true or the key is a mode key
     /// (`FS! `, `F{n}Md`, `F{n}md`), because unused Apple Silicon sensor keys read as zero.
     /// Fan counts and RPMs pass `allowZero`: 0 fans and a fan stopped at idle are real
-    /// values (KNOWN_ISSUES P1-5, P1-6).
+    /// values.
     public func getValue(_ key: String, allowZero: Bool = false) -> Double? {
         var val: SMCVal_t = SMCVal_t(key)
         guard read(&val) == kIOReturnSuccess, val.dataSize > 0 else { return nil }
@@ -341,7 +341,7 @@ public class SMC {
         }
 
         // Intel: also set or clear this fan's bit in the `FS! ` bitmask, keeping every other
-        // fan's bit (KNOWN_ISSUES P1-11). This runs whether or not `F{n}Md` exists, as before.
+        // fan's bit. This runs whether or not `F{n}Md` exists, as before.
         let currentMask = UInt16(clamping: Int(self.getValue("FS! ") ?? 0))
         guard let newMask = SMCValueDecoding.forcedFanMask(current: currentMask, fan: id, forced: mode == .forced) else {
             smcLog("Fan \(id) doesn't fit in the FS! bitmask")
