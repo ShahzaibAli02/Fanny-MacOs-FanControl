@@ -23,7 +23,11 @@ struct ContentView: View {
 
                     fansSection(compact: compact)
 
-                    TempHistoryChartView(history: viewModel.tempHistory, compactLayout: compact)
+                    TempHistoryChartView(
+                        history: viewModel.tempHistory,
+                        compactLayout: compact,
+                        liveFanTargetPercent: viewModel.liveFanTargetPercent
+                    )
                         .equatable()
                         .card()
 
