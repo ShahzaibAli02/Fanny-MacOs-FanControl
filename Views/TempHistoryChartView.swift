@@ -277,7 +277,7 @@ struct TempHistoryChartView: View, Equatable {
                 inspectionRow(inspectionPoints)
                 rangeRow(pointsBySeries)
 
-                Text("Shared scale: temperature, and the fan target in % (limited to 100%).")
+                Text("Shared scale: temperature in °C, and the fan target in % (limited to 100%).")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 
@@ -597,7 +597,7 @@ struct TempHistoryChartView: View, Equatable {
         if series == .fanTarget {
             return (value / 100).formatted(.percent.precision(.fractionLength(1)))
         }
-        return TemperatureText.string(value, precise: true)
+        return TemperatureText.celsiusString(value)
     }
 
     private func updateHoveredTime(

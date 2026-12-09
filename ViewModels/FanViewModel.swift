@@ -250,7 +250,11 @@ class FanViewModel: ObservableObject {
         }
         // Switching backends while fans are forced would orphan them on the old one, so only
         // switch while nothing is in flight; the next check picks it up.
-        if newBackend !== backend, !fanCommands.isDraining {
+        // Moving from the helper to the daemon happens only while macOS owns the fans: the
+        // daemon resets the fans when it starts, which would cut a manual or rules setting.
+        let leavingHelperWhileForcing = backend is SetuidHelperBackend && newBackend != nil
+            && controlOwner != .system
+        if newBackend !== backend, !fanCommands.isDraining, !leavingHelperWhileForcing {
             backend = newBackend
             let authorized = newBackend != nil
             if authorized != isAuthorized { isAuthorized = authorized }
@@ -368,8 +372,9 @@ class FanViewModel: ObservableObject {
     /// returned, so a hung or failing helper still leads to releasing the fans.
     private func pollTick() {
         checkSensorWatchdog()
-        if !isAuthorized {
-            // Pick up an approval made in System Settings without a relaunch.
+        if !isAuthorized || backend is SetuidHelperBackend {
+            // Pick up an approval made in System Settings without a relaunch (also while the
+            // setuid fallback is in use, so an approved daemon takes over).
             authorizationCheckCountdown -= 1
             if authorizationCheckCountdown <= 0 {
                 authorizationCheckCountdown = 3

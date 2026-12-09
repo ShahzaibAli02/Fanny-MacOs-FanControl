@@ -52,7 +52,7 @@
 "Rise command rate" = "Vitesse de montée de consigne";
 "Select one or more series to display their history." = "Sélectionnez une ou plusieurs courbes pour afficher leur historique.";
 "Set speed to" = "Régler la vitesse sur";
-"Shared scale: temperature, and the fan target in % (limited to 100%)." = "Échelle commune : température, et consigne ventilateur en % (limitée à 100 %).";
+"Shared scale: temperature in °C, and the fan target in % (limited to 100%)." = "Échelle commune : température en °C, et consigne ventilateur en % (limitée à 100 %).";
 "Show %@ temperature in the graph" = "Afficher la température %@ dans le graphique";
 "Show the highest requested fan speed as a percentage" = "Afficher la consigne de ventilateur la plus élevée en pourcentage";
 "SMC (System Management Controller) fan modification requires root privileges. A local helper tool is bundled to perform these actions safely. Click below to authorize it (requires administrator password once)." = "La modification des ventilateurs par le SMC requiert les privilèges administrateur. Un outil auxiliaire local est fourni pour effectuer ces actions en sécurité. Cliquez ci-dessous pour l’autoriser (mot de passe administrateur requis une seule fois).";

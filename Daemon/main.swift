@@ -19,7 +19,13 @@ func daemonLog(_ message: String) {
 /// Serializes every SMC access and holds the lease state. All members run on `queue`.
 final class FanController {
     let queue = DispatchQueue(label: "com.pair.FanControl.daemon.smc")
+    /// Status reads use their own queue and SMC connection, so a slow write (the Apple Silicon
+    /// unlock can take about 38 s) never starves the app of fresh samples.
+    private let readQueue = DispatchQueue(label: "com.pair.FanControl.daemon.read")
+    private lazy var readSMC = SMC()
     private var leaseExpiry: Date? = nil
+    /// Set when the fans must go back to macOS but the last reset failed; retried every second.
+    private var releasePending = false
     private var timer: DispatchSourceTimer? = nil
 
     func start() {
@@ -42,19 +48,33 @@ final class FanController {
     }
 
     private func checkLease() {
-        guard let expiry = leaseExpiry, Date() >= expiry else { return }
-        leaseExpiry = nil
-        daemonLog("lease expired; returning fans to macOS: \(SMCService.reset().message)")
+        if let expiry = leaseExpiry, Date() >= expiry {
+            leaseExpiry = nil
+            releasePending = true
+            daemonLog("lease expired; returning fans to macOS")
+        }
+        if releasePending { releaseFans() }
+    }
+
+    /// Resets the fans; on failure keeps `releasePending` so the timer tries again.
+    @discardableResult
+    private func releaseFans() -> SMCService.Outcome {
+        let outcome = SMCService.reset()
+        releasePending = !outcome.succeeded
+        if !outcome.succeeded { daemonLog("reset failed, will retry: \(outcome.message)") }
+        return outcome
     }
 
     func status() -> Data? {
-        queue.sync { try? JSONEncoder().encode(SMCService.status()) }
+        readQueue.sync { try? JSONEncoder().encode(SMCService.status(readSMC)) }
     }
 
     func setFan(_ fanId: Int, mode: Int, rpm: Int) -> SMCService.Outcome {
         queue.sync {
             let outcome = SMCService.setFan(fanId, mode: mode, rpm: mode == 1 ? rpm : nil)
             if mode == 1 {
+                // The app is forcing again: a new lease supersedes a pending release.
+                releasePending = false
                 extendLease(FanControlDaemon.maximumLease)
             } else if !SMCService.anyFanForced() {
                 leaseExpiry = nil
@@ -66,7 +86,7 @@ final class FanController {
     func reset() -> SMCService.Outcome {
         queue.sync {
             leaseExpiry = nil
-            return SMCService.reset()
+            return releaseFans()
         }
     }
 
@@ -84,7 +104,8 @@ final class FanController {
         queue.async {
             guard self.leaseExpiry != nil || SMCService.anyFanForced() else { return }
             self.leaseExpiry = nil
-            daemonLog("client disconnected; returning fans to macOS: \(SMCService.reset().message)")
+            daemonLog("client disconnected; returning fans to macOS")
+            self.releaseFans()
         }
     }
 }

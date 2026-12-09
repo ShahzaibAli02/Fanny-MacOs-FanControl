@@ -90,6 +90,19 @@ enum TemperatureText {
         return formatter
     }()
 
+    /// Always °C, for places whose scale is in °C (the history chart's shared axis).
+    private static let preciseCelsiusFormatter: MeasurementFormatter = {
+        let formatter = MeasurementFormatter()
+        formatter.unitOptions = .providedUnit
+        formatter.numberFormatter.minimumFractionDigits = 1
+        formatter.numberFormatter.maximumFractionDigits = 1
+        return formatter
+    }()
+
+    static func celsiusString(_ celsius: Double) -> String {
+        preciseCelsiusFormatter.string(from: Measurement(value: celsius, unit: UnitTemperature.celsius))
+    }
+
     static func string(_ celsius: Double?, precise: Bool = false) -> String {
         guard let celsius else { return "—" }
         let measurement = Measurement(value: celsius, unit: UnitTemperature.celsius)
