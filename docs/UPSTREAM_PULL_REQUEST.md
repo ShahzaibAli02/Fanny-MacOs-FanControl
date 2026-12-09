@@ -2,64 +2,89 @@
 
 ## Title
 
-Improve Apple-silicon fan monitoring, automatic-control stability, and compact UI
+Safety-first fan control: privileged daemon with lease watchdog, tested control logic, native redesign
+
+## Status
+
+**Draft: hardware testing pending.** Every change compiles and passes the unit tests in CI
+(`swift test` plus an arm64 `build.sh` on macOS). The privileged daemon and the redesigned
+interface have not yet been run on a Mac. Earlier parts (control ownership, quit and `kill -9`
+handling) were checked on an M1 Pro. The hardware results will be added here before this is
+marked ready.
 
 ## Summary
 
-This contribution was developed and interactively tested on an Apple M4 Pro
-MacBook Pro. It improves the reliability and usability of Fan Control without
-claiming to reproduce Apple's private thermal policy.
+**Safety**
+- **Privileged daemon `fancontrold`**, registered with `SMAppService.daemon`, approved by the user
+  in Login Items. It:
+  - accepts only the signed app (XPC code-signing requirement);
+  - serializes SMC writes;
+  - resets the fans when it starts, when the app stops renewing a 5 s lease (hang, crash,
+    `kill -9`), and when the app disconnects;
+  - retries a failed reset.
 
-The principal changes are:
+  The setuid `smc-helper` stays as a fallback.
+- Fans return to macOS on quit, logout, `kill` and Ctrl-C, on sleep, and after 10 s without valid
+  sensor readings. The next launch also releases fans left forced.
+- Temperature readings can no longer freeze after a large jump: a rise is accepted at once, a big
+  fall after 3 consistent samples.
+- Fan writes:
+  - run one at a time, each with a time limit;
+  - a `reset` drops any pending `set`, so a stale `set` can't land after it;
+  - failures are shown, and three failed `set`s turn the rules off.
+- The UI always shows who controls the fans: macOS, Manual or Rules.
 
-- validate temperature samples and use the highest plausible CPU reading from
-  the available CPU-oriented SMC keys;
-- retain one-second SMC polling regardless of window visibility, with a guard
-  against overlapping helper requests;
-- add adjustable asymmetric command-rate limits, cooling hysteresis, target
-  deadband, cooling confirmation, and an emergency high-demand bypass;
-- add an overlaid, selectable temperature-and-fan-target history chart with
-  a rolling time range, hover inspection, and grid;
-- replace continuous SwiftUI fan drawing with Core Animation to reduce visible
-  UI CPU usage while keeping the fan indicator proportional and monotonic;
-- improve normal window behaviour, Dock presence, menu-bar reopening,
-  responsive sizing, and compact notebook layouts; and
-- add native macOS localizations for English, French, German, Spanish, and
-  Simplified Chinese, including translated runtime-generated labels; and
-- add an opt-in, bounded CPU/Metal thermal-load utility for local comparisons.
+**Control logic, unit-tested** (`Core/Control/`, Foundation only, 99 tests)
+- The rules → command pipeline (`RuleController`):
+  - hysteresis;
+  - threshold latch;
+  - highest demand wins;
+  - deadband and cooling confirmation;
+  - rise and fall rate limits;
+  - emergency bypass at 90%.
+- Owner transitions (`ControlOwnership`), temperature filter, sensor watchdog, write coalescer,
+  helper process time limits, and SMC value decoding (signed `sp**` types, `FS!` bitmask).
+- History moved from UserDefaults to a file in Application Support, migrated once.
 
-## Safety and scope
+**Interface**
+- Native redesign: Light and Dark mode, design tokens, fan cards with ring gauges, rule cards with
+  previews, a Settings window, and a menu bar panel.
+- Liquid Glass on macOS 26 when built with Swift 6.2 or later.
+- Temperatures in the user's unit and number format.
+- Chart: gaps break the lines, dates in the 24 h view, live fan target, VoiceOver summary.
+- The fan animation scales with its size and pauses when hidden or under Reduce Motion.
+- A "no fans" state on fanless Macs.
 
-- English and French are the only localization variants manually verified in
-  the running app. German, Spanish, and Simplified Chinese are included but
-  require in-app and native-speaker review before release.
+**Build and project**
+- `build.sh` changes:
+  - builds the daemon and its launchd plist;
+  - makes an `.icns` icon;
+  - signs with a timestamp and checks the hardened runtime;
+  - notarizes with `NOTARY_PROFILE`;
+  - restricts the daemon to the maintainer's Team ID with `TEAM_ID`.
+- macOS 14 minimum. CI with GitHub Actions. New `CHANGELOG.md` and `SECURITY.md` with a threat model.
 
-- The app always retains the existing **Reset All to Auto** path.
-- Temperature increases and high requests remain fast; cooling-side controls
-  are used to reduce acoustic hunting rather than to delay a thermal rise.
-- The CPU value is a conservative aggregate of plausible keys. It is labelled
-  **CPU**, not as a confirmed physical die sensor.
-- The code does not infer that a particular physical fan cools only the CPU or
-  only the GPU.
-- The privileged helper's command surface is not broadened.
+## Not verified yet
 
-## Manual validation
+- Daemon registration, approval and XPC on hardware. Release within ~5 s after `kill -9`. Fans on
+  Auto after a reboot while forced.
+- The redesigned UI in Light, Dark and compact layouts; screenshots to follow.
+- Release before sleep.
+- German, Spanish and Simplified Chinese strings need a native speaker's review.
 
-- ARM64 app and helper compile with macOS 13.0 as the deployment target.
-- The local app bundle passes `codesign --verify --deep --strict` after an
-  ad-hoc build.
-- Interactive M4 Pro testing covered manual fan control, automatic rules,
-  window resizing, background operation, history display, and CPU/Metal load
-  transitions.
-- If `hdiutil` cannot create a DMG in a sandboxed local environment, the build
-  automatically emits a ZIP containing the usable, signed `.app` instead.
+## Notes for the maintainer
 
-## Review guidance
+- The bundle id stays `com.pair.FanControl`; the daemon label is `com.pair.FanControl.daemon`.
+- Build with your `TEAM_ID`. Without it, the daemon accepts any client with the app's identifier,
+  which is fine for development only.
+- Happy to split this into smaller PRs (safety, daemon, redesign) if that is easier to review.
 
-`docs/FORK_CHANGELOG.md` contains the detailed behavioural record, persisted
-setting names, validation bounds, known limitations, and suggested follow-up
-work. The changes are substantial and could be split for review into sensor
-reliability, automatic-control policy, UI/performance, and test-tool commits.
+## Hardware test plan
 
-Thank you for considering the contribution. I would be happy to split or
-adjust it to match the project's preferred design and review boundaries.
+1. Manual: set each fan, then Reset; RPM drops back to the idle curve.
+2. Rules: CPU load raises the fans promptly, cooling ramps down gently, rules return to Auto.
+3. Quit, `kill` and Ctrl-C while forced → Auto. With the daemon approved: `kill -9` → Auto within
+   ~5 s; reboot while forced → Auto after login.
+4. Sleep and wake with rules on; menu open for 30 s under load; window hidden for 5 min.
+5. Two-fan Mac with linked fans; a fanless MacBook Air shows "no fans".
+6. Intel Mac if available.

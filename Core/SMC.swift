@@ -155,6 +155,12 @@ extension Float {
     }
 }
 
+/// Writes an SMC diagnostic to stderr. The helper's stdout is a protocol channel
+/// (one JSON line or a SUCCESS/ERROR status line), so diagnostics must never go there.
+private func smcLog(_ message: String) {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+}
+
 public class SMC {
     public static let shared = SMC()
     private var conn: io_connect_t = 0
@@ -166,23 +172,23 @@ public class SMC {
         let device: io_object_t
 
         let matchingDictionary: CFMutableDictionary = IOServiceMatching("AppleSMC")
-        result = IOServiceGetMatchingServices(kIOMasterPortDefault, matchingDictionary, &iterator)
+        result = IOServiceGetMatchingServices(kIOMainPortDefault, matchingDictionary, &iterator)
         if result != kIOReturnSuccess {
-            print("Error IOServiceGetMatchingServices(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error IOServiceGetMatchingServices(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return
         }
 
         device = IOIteratorNext(iterator)
         IOObjectRelease(iterator)
         if device == 0 {
-            print("Error: No AppleSMC device found.")
+            smcLog("Error: No AppleSMC device found.")
             return
         }
 
         result = IOServiceOpen(device, mach_task_self_, 0, &conn)
         IOObjectRelease(device)
         if result != kIOReturnSuccess {
-            print("Error IOServiceOpen(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error IOServiceOpen(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return
         }
     }
@@ -190,7 +196,7 @@ public class SMC {
     deinit {
         let result = self.close()
         if result != kIOReturnSuccess && conn != 0 {
-            print("error close smc connection: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("error close smc connection: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
         }
     }
 
@@ -203,78 +209,23 @@ public class SMC {
         return kIOReturnSuccess
     }
 
-    public func getValue(_ key: String) -> Double? {
-        var result: kern_return_t = 0
+    /// Reads and decodes a numeric key.
+    ///
+    /// An all-zero payload returns nil unless `allowZero` is true or the key is a mode key
+    /// (`FS! `, `F{n}Md`, `F{n}md`), because unused Apple Silicon sensor keys read as zero.
+    /// Fan counts and RPMs pass `allowZero`: 0 fans and a fan stopped at idle are real
+    /// values.
+    public func getValue(_ key: String, allowZero: Bool = false) -> Double? {
         var val: SMCVal_t = SMCVal_t(key)
+        guard read(&val) == kIOReturnSuccess, val.dataSize > 0 else { return nil }
 
-        result = read(&val)
-        if result != kIOReturnSuccess {
+        let isModeKey = val.key == "FS! " || val.key.hasSuffix("Md") || val.key.hasSuffix("md")
+        let byteCount = min(Int(val.dataSize), val.bytes.count)
+        let payload = Array(val.bytes.prefix(byteCount))
+        if !allowZero && !isModeKey && payload.allSatisfy({ $0 == 0 }) {
             return nil
         }
-
-        if val.dataSize > 0 {
-            // Filter empty data, but allow zero values for mode/status keys
-            if val.bytes.first(where: { $0 != 0 }) == nil && 
-                val.key != "FS! " && 
-                !val.key.hasSuffix("Md") && 
-                !val.key.hasSuffix("md") {
-                return nil
-            }
-
-            switch val.dataType {
-            case SMCDataType.UI8.rawValue:
-                return Double(val.bytes[0])
-            case SMCDataType.UI16.rawValue:
-                return Double(UInt16(bytes: (val.bytes[0], val.bytes[1])))
-            case SMCDataType.UI32.rawValue:
-                return Double(UInt32(bytes: (val.bytes[0], val.bytes[1], val.bytes[2], val.bytes[3])))
-            case SMCDataType.SP1E.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 16384)
-            case SMCDataType.SP3C.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 4096)
-            case SMCDataType.SP4B.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 2048)
-            case SMCDataType.SP5A.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 1024)
-            case SMCDataType.SP69.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 512)
-            case SMCDataType.SP78.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return Double(intValue / 256)
-            case SMCDataType.SP87.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return Double(intValue / 128)
-            case SMCDataType.SP96.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return Double(intValue / 64)
-            case SMCDataType.SPA5.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 32)
-            case SMCDataType.SPB4.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return Double(intValue / 16)
-            case SMCDataType.SPF0.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return intValue
-            case SMCDataType.FLT.rawValue:
-                let value: Float? = Float(val.bytes)
-                if value != nil {
-                    return Double(value!)
-                }
-                return nil
-            case SMCDataType.FPE2.rawValue:
-                return Double(Int(fromFPE2: (val.bytes[0], val.bytes[1])))
-            default:
-                return nil
-            }
-        }
-
-        return nil
+        return SMCValueDecoding.decode(dataType: val.dataType, bytes: payload)
     }
 
     public func getStringValue(_ key: String) -> String? {
@@ -339,7 +290,7 @@ public class SMC {
                 var modeVal = SMCVal_t(modeKey)
                 let readResult = read(&modeVal)
                 guard readResult == kIOReturnSuccess else {
-                    print(smcError("read", key: modeKey, result: readResult))
+                    smcLog(smcError("read", key: modeKey, result: readResult))
                     return false
                 }
                 if modeVal.bytes[0] != 0 {
@@ -351,7 +302,7 @@ public class SMC {
             var targetValue = SMCVal_t(targetKey)
             let result = read(&targetValue)
             guard result == kIOReturnSuccess else {
-                print(smcError("read", key: targetKey, result: result))
+                smcLog(smcError("read", key: targetKey, result: result))
                 return false
             }
 
@@ -371,7 +322,7 @@ public class SMC {
 
             result = read(&value)
             if result != kIOReturnSuccess {
-                print("Error read fan mode: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+                smcLog("Error read fan mode: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
                 return false
             }
 
@@ -384,33 +335,19 @@ public class SMC {
 
             result = write(value)
             if result != kIOReturnSuccess {
-                print("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+                smcLog("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
                 return false
             }
         }
 
-        let fansMode = Int(self.getValue("FS! ") ?? 0)
-        var newMode: UInt8 = 0
-
-        if fansMode == 0 && id == 0 && mode == .forced {
-            newMode = 1
-        } else if fansMode == 0 && id == 1 && mode == .forced {
-            newMode = 2
-        } else if fansMode == 1 && id == 0 && mode == .automatic {
-            newMode = 0
-        } else if fansMode == 1 && id == 1 && mode == .forced {
-            newMode = 3
-        } else if fansMode == 2 && id == 1 && mode == .automatic {
-            newMode = 0
-        } else if fansMode == 2 && id == 0 && mode == .forced {
-            newMode = 3
-        } else if fansMode == 3 && id == 0 && mode == .automatic {
-            newMode = 2
-        } else if fansMode == 3 && id == 1 && mode == .automatic {
-            newMode = 1
+        // Intel: also set or clear this fan's bit in the `FS! ` bitmask, keeping every other
+        // fan's bit. This runs whether or not `F{n}Md` exists, as before.
+        let currentMask = UInt16(clamping: Int(self.getValue("FS! ") ?? 0))
+        guard let newMask = SMCValueDecoding.forcedFanMask(current: currentMask, fan: id, forced: mode == .forced) else {
+            smcLog("Fan \(id) doesn't fit in the FS! bitmask")
+            return false
         }
-
-        if fansMode == newMode {
+        if newMask == currentMask {
             return true
         }
 
@@ -419,20 +356,23 @@ public class SMC {
 
         result = read(&value)
         if result != kIOReturnSuccess {
-            print("Error read fan mode: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error read fan mode: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
 
-        value.bytes = [0, newMode, UInt8(0), UInt8(0), UInt8(0), UInt8(0),
-                       UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0),
-                       UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0),
-                       UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0),
-                       UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0),
-                       UInt8(0), UInt8(0)]
+        // `FS! ` is a big-endian ui16 (hypothesis carried over from the previous code, which
+        // wrote [0, mask]; needs verification on an Intel Mac).
+        value.bytes = Array(repeating: 0, count: 32)
+        if value.dataSize == 1 {
+            value.bytes[0] = UInt8(truncatingIfNeeded: newMask)
+        } else {
+            value.bytes[0] = UInt8(truncatingIfNeeded: newMask >> 8)
+            value.bytes[1] = UInt8(truncatingIfNeeded: newMask)
+        }
 
         result = write(value)
         if result != kIOReturnSuccess {
-            print("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
         return true
@@ -448,7 +388,7 @@ public class SMC {
         var modeVal = SMCVal_t(fanModeKey(id))
         let modeResult = read(&modeVal)
         guard modeResult == kIOReturnSuccess else {
-            print("Error read fan mode: " + (String(cString: mach_error_string(modeResult), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error read fan mode: " + (String(cString: mach_error_string(modeResult), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
         if modeVal.bytes[0] != 1 {
@@ -461,7 +401,7 @@ public class SMC {
 
         result = read(&value)
         if result != kIOReturnSuccess {
-            print("Error read fan value: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error read fan value: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
 
@@ -483,7 +423,7 @@ public class SMC {
         #else
         result = write(value)
         if result != kIOReturnSuccess {
-            print("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
+            smcLog("Error write: " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return false
         }
         return true
@@ -510,7 +450,7 @@ public class SMC {
                 usleep(delayMicros)
             }
         }
-        print(smcError("write", key: value.key, result: lastResult))
+        smcLog(smcError("write", key: value.key, result: lastResult))
         return false
     }
 
@@ -520,7 +460,7 @@ public class SMC {
         var modeVal = SMCVal_t(modeKey)
         let modeRead = read(&modeVal)
         guard modeRead == kIOReturnSuccess else {
-            print(smcError("read", key: modeKey, result: modeRead))
+            smcLog(smcError("read", key: modeKey, result: modeRead))
             return false
         }
         modeVal.bytes[0] = 1
@@ -555,7 +495,7 @@ public class SMC {
         var modeVal = SMCVal_t(modeKey)
         let result = read(&modeVal)
         guard result == kIOReturnSuccess else {
-            print(smcError("read", key: modeKey, result: result))
+            smcLog(smcError("read", key: modeKey, result: result))
             return false
         }
         modeVal.bytes[0] = 1
@@ -577,7 +517,7 @@ public class SMC {
             if ftstVal.bytes[0] != 1 {
                 ftstVal.bytes[0] = 1
                 if !writeWithRetry(ftstVal, maxAttempts: 100) {
-                    print("Failed to unlock Ftst for reset")
+                    smcLog("Failed to unlock Ftst for reset")
                 } else {
                     // Wait briefly for thermalmonitord to yield control
                     usleep(1_000_000)

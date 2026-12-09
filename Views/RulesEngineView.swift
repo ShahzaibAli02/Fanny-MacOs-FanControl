@@ -1,317 +1,206 @@
 import SwiftUI
 
-// MARK: - Auto-Trigger Rules Engine Views
+// MARK: - Rules
+
+/// The rules engine switch and the rule cards. The response tuning lives in Settings.
 struct RulesEngineView: View {
     @ObservedObject var viewModel: FanViewModel
-    
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "slider.horizontal.3")
-                            .foregroundColor(.purple)
-                        Text("Auto-Trigger Rules Engine")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.white)
-                    }
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Label("Auto-Trigger Rules Engine", systemImage: "slider.horizontal.3")
+                        .font(.headline)
                     Text("Automatically override fan speeds when sensors cross temperature thresholds.")
-                        .font(.system(size: 11))
-                        .foregroundColor(.gray)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
-                
                 Spacer()
-                
-                Toggle("", isOn: $viewModel.isRulesEngineEnabled)
-                    .toggleStyle(SwitchToggleStyle(tint: .purple))
+                Toggle("Auto-Trigger Rules Engine", isOn: $viewModel.isRulesEngineEnabled)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
             }
-            
+
             if viewModel.isRulesEngineEnabled {
-                VStack(spacing: 12) {
-                    FanResponseSettingsView(viewModel: viewModel)
-
-                    ForEach($viewModel.rules) { $rule in
-                        RuleRowView(rule: $rule, onDelete: {
-                            if let idx = viewModel.rules.firstIndex(where: { $0.id == rule.id }) {
-                                viewModel.rules.remove(at: idx)
-                            }
-                        })
+                ForEach($viewModel.rules) { $rule in
+                    RuleCard(rule: $rule) {
+                        viewModel.rules.removeAll { $0.id == rule.id }
                     }
-                    
-                    Button(action: {
-                        withAnimation {
-                            viewModel.rules.append(TriggerRule(isEnabled: true, sensor: .cpu, thresholdTemp: 60.0, targetSpeedPercent: 50.0))
-                        }
-                    }) {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                            Text("Add Custom Trigger Rule")
-                        }
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.purple)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity)
-                        .background(Color.purple.opacity(0.1))
-                        .cornerRadius(8)
-                    }
-                    .buttonStyle(PlainButtonStyle())
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        viewModel.rules.append(TriggerRule(isEnabled: true, sensor: .cpu, thresholdTemp: 60, targetSpeedPercent: 50))
+                    }
+                } label: {
+                    Label("Add Custom Trigger Rule", systemImage: "plus.circle.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.large)
+                .transition(.opacity)
             }
         }
-        .padding(20)
-        .background(Color.white.opacity(0.02))
-        .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(viewModel.isRulesEngineEnabled ? Color.purple.opacity(0.2) : Color.white.opacity(0.04), lineWidth: 1)
-        )
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 }
 
-struct FanResponseSettingsView: View {
-    @ObservedObject var viewModel: FanViewModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "gauge.with.dots.needle.33percent")
-                    .foregroundColor(.purple)
-                Text("Fan response")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.white)
-            }
-
-            HStack(spacing: 16) {
-                responseControl(
-                    title: "Rise command rate",
-                    value: $viewModel.maximumCommandRiseRatePercentPerSecond,
-                    range: 0.5...10.0,
-                    step: 0.5,
-                    tint: .teal,
-                    unit: "%/s"
-                )
-
-                responseControl(
-                    title: "Fall command rate",
-                    value: $viewModel.maximumCommandFallRatePercentPerSecond,
-                    range: 0.5...10.0,
-                    step: 0.5,
-                    tint: .purple,
-                    unit: "%/s"
-                )
-            }
-
-            HStack(spacing: 16) {
-                responseControl(
-                    title: "Cooling hysteresis",
-                    value: $viewModel.coolingTemperatureHysteresis,
-                    range: 0.0...5.0,
-                    step: 0.5,
-                    tint: .orange,
-                    unit: "°C"
-                )
-
-                responseControl(
-                    title: "Min. target change",
-                    value: $viewModel.minimumCommandChangePercent,
-                    range: 1.0...5.0,
-                    step: 1.0,
-                    tint: .purple,
-                    unit: "%"
-                )
-            }
-
-            HStack {
-                responseControl(
-                    title: "Cooling confirmation",
-                    value: $viewModel.coolingConfirmationSeconds,
-                    range: 0.0...15.0,
-                    step: 1.0,
-                    tint: .blue,
-                    unit: "s"
-                )
-                Spacer()
-            }
-
-            Text("Temperature rises use the faster rise rate. A lower target must persist for the selected cooling confirmation time before the gentler fall rate begins; 0 s disables this hold. Requests of 90% or more are applied immediately.")
-                .font(.system(size: 10))
-                .foregroundColor(.gray)
-        }
-        .padding(12)
-        .background(Color.purple.opacity(0.06))
-        .cornerRadius(12)
-    }
-
-    private func responseControl(
-        title: String,
-        value: Binding<Double>,
-        range: ClosedRange<Double>,
-        step: Double,
-        tint: Color,
-        unit: String
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(L10n.text(title))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.gray)
-                Spacer()
-                Text("\(value.wrappedValue, specifier: "%.1f") \(unit)")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(tint)
-            }
-            Slider(value: value, in: range, step: step)
-                .accentColor(tint)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-struct RuleRowView: View {
+/// One rule: sensor, type, its sliders, and a small preview of its response.
+struct RuleCard: View {
     @Binding var rule: TriggerRule
     var onDelete: () -> Void
-    
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Header Row: Toggle, Sensor, Rule Type, Trash
-            HStack(spacing: 12) {
-                Toggle("", isOn: $rule.isEnabled)
-                    .toggleStyle(SwitchToggleStyle(tint: .green))
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            HStack(spacing: Theme.Spacing.s) {
+                Toggle("Enabled", isOn: $rule.isEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                     .labelsHidden()
-                
                 Text("If")
-                    .font(.system(size: 13))
-                    .foregroundColor(.gray)
-                
-                Picker("", selection: $rule.sensor) {
+                    .foregroundStyle(.secondary)
+                Picker("Sensor", selection: $rule.sensor) {
                     ForEach(TriggerRule.SensorType.allCases, id: \.self) { type in
                         Text(L10n.text(type.rawValue)).tag(type)
                     }
                 }
-                .pickerStyle(MenuPickerStyle())
-                .frame(width: 85)
-                .background(Color.white.opacity(0.05))
-                .cornerRadius(6)
-                
-                Picker("", selection: $rule.ruleType) {
+                .labelsHidden()
+                .fixedSize()
+                Picker("Rule type", selection: $rule.ruleType) {
                     Text("Threshold").tag(TriggerRule.RuleType.threshold)
                     Text("Curve (Min/Max)").tag(TriggerRule.RuleType.curve)
                 }
-                .pickerStyle(MenuPickerStyle())
-                .frame(width: 140)
-                .background(Color.white.opacity(0.05))
-                .cornerRadius(6)
-                
+                .labelsHidden()
+                .fixedSize()
                 Spacer()
-                
-                Button(action: onDelete) {
+                RulePreview(rule: rule)
+                    .frame(width: 72, height: 28)
+                Button(role: .destructive, action: onDelete) {
                     Image(systemName: "trash")
-                        .foregroundColor(.red.opacity(0.7))
-                        .padding(6)
-                        .background(Color.red.opacity(0.1))
-                        .cornerRadius(6)
                 }
-                .buttonStyle(PlainButtonStyle())
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text("Delete"))
             }
-            
-            // Details Row
+
+            Group {
+                if rule.ruleType == .threshold {
+                    sliderRow("If temp ≥", value: $rule.thresholdTemp, range: 30...95, step: 1,
+                              text: TemperatureText.string(rule.thresholdTemp))
+                    sliderRow("Set speed to", value: $rule.targetSpeedPercent, range: 0...100, step: 5,
+                              text: percent(rule.targetSpeedPercent))
+                } else {
+                    sliderRow("Temp range:", value: $rule.minTemp, range: 30...max(31, rule.maxTemp - 5), step: 1,
+                              text: TemperatureText.string(rule.minTemp))
+                    sliderRow("to", value: $rule.maxTemp, range: min(94, rule.minTemp + 5)...95, step: 1,
+                              text: TemperatureText.string(rule.maxTemp))
+                    sliderRow("Speed range:", value: $rule.minSpeedPercent, range: 0...max(1, rule.maxSpeedPercent - 5), step: 5,
+                              text: percent(rule.minSpeedPercent))
+                    sliderRow("to", value: $rule.maxSpeedPercent, range: min(99, rule.minSpeedPercent + 5)...100, step: 5,
+                              text: percent(rule.maxSpeedPercent))
+                }
+            }
+            .disabled(!rule.isEnabled)
+        }
+        .padding(Theme.Spacing.m)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+        .opacity(rule.isEnabled ? 1 : 0.6)
+    }
+
+    private func percent(_ value: Double) -> String {
+        (value / 100).formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    private func sliderRow(
+        _ title: LocalizedStringKey,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double,
+        text: String
+    ) -> some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Text(title)
+                .foregroundStyle(.secondary)
+                .frame(width: 96, alignment: .leading)
+            Slider(value: value, in: range, step: step) { Text(title) }
+                .labelsHidden()
+                .accessibilityValue(Text(verbatim: text))
+            Text(verbatim: text)
+                .monospacedDigit()
+                .frame(width: 56, alignment: .trailing)
+        }
+        .font(.callout)
+    }
+}
+
+/// The rule's fan demand across 30–95 °C: a step for a threshold, a ramp for a curve.
+struct RulePreview: View {
+    let rule: TriggerRule
+
+    var body: some View {
+        Canvas { context, size in
+            let lowTemp = 30.0, highTemp = 95.0
+            func x(_ temp: Double) -> CGFloat { CGFloat((temp - lowTemp) / (highTemp - lowTemp)) * size.width }
+            func y(_ percent: Double) -> CGFloat { size.height * (1 - CGFloat(min(max(percent, 0), 100) / 100)) }
+
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: size.height))
             if rule.ruleType == .threshold {
-                VStack(spacing: 8) {
-                    HStack(spacing: 12) {
-                        Spacer().frame(width: 48)
-                        Text("If temp ≥")
-                            .font(.system(size: 13))
-                            .foregroundColor(.gray)
-                        
-                        Text("\(Int(rule.thresholdTemp))°C")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 36)
-                        
-                        Slider(value: $rule.thresholdTemp, in: 30...95, step: 1)
-                            .accentColor(.purple)
-                    }
-                    
-                    HStack(spacing: 12) {
-                        Spacer().frame(width: 48)
-                        Text("Set speed to")
-                            .font(.system(size: 13))
-                            .foregroundColor(.gray)
-                        
-                        Text("\(Int(rule.targetSpeedPercent))%")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 36)
-                        
-                        Slider(value: $rule.targetSpeedPercent, in: 0...100, step: 5)
-                            .accentColor(.purple)
-                    }
-                }
+                path.addLine(to: CGPoint(x: x(rule.thresholdTemp), y: size.height))
+                path.addLine(to: CGPoint(x: x(rule.thresholdTemp), y: y(rule.targetSpeedPercent)))
+                path.addLine(to: CGPoint(x: size.width, y: y(rule.targetSpeedPercent)))
             } else {
-                VStack(spacing: 8) {
-                    HStack(spacing: 12) {
-                        Spacer().frame(width: 48)
-                        Text("Temp range:")
-                            .font(.system(size: 13))
-                            .foregroundColor(.gray)
-                            .frame(width: 80, alignment: .leading)
-                        
-                        Text("\(Int(rule.minTemp))°C")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.teal)
-                            .frame(width: 36)
-                        
-                        Slider(value: $rule.minTemp, in: 30...Double(max(30, Int(rule.maxTemp) - 5)), step: 1)
-                            .accentColor(.teal)
-                        
-                        Text("to")
-                            .font(.system(size: 12))
-                            .foregroundColor(.gray)
-                        
-                        Text("\(Int(rule.maxTemp))°C")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.red)
-                            .frame(width: 36)
-                        
-                        Slider(value: $rule.maxTemp, in: Double(min(95, Int(rule.minTemp) + 5))...95, step: 1)
-                            .accentColor(.red)
-                    }
-                    
-                    HStack(spacing: 12) {
-                        Spacer().frame(width: 48)
-                        Text("Speed range:")
-                            .font(.system(size: 13))
-                            .foregroundColor(.gray)
-                            .frame(width: 80, alignment: .leading)
-                        
-                        Text("\(Int(rule.minSpeedPercent))%")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.teal)
-                            .frame(width: 36)
-                        
-                        Slider(value: $rule.minSpeedPercent, in: 0...Double(max(0, Int(rule.maxSpeedPercent) - 5)), step: 5)
-                            .accentColor(.teal)
-                        
-                        Text("to")
-                            .font(.system(size: 12))
-                            .foregroundColor(.gray)
-                        
-                        Text("\(Int(rule.maxSpeedPercent))%")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.red)
-                            .frame(width: 36)
-                        
-                        Slider(value: $rule.maxSpeedPercent, in: Double(min(100, Int(rule.minSpeedPercent) + 5))...100, step: 5)
-                            .accentColor(.red)
-                    }
-                }
+                path.addLine(to: CGPoint(x: x(rule.minTemp), y: size.height))
+                path.addLine(to: CGPoint(x: x(rule.minTemp), y: y(rule.minSpeedPercent)))
+                path.addLine(to: CGPoint(x: x(rule.maxTemp), y: y(rule.maxSpeedPercent)))
+                path.addLine(to: CGPoint(x: size.width, y: y(rule.maxSpeedPercent)))
+            }
+            context.stroke(path, with: .color(Theme.color(for: rule.sensor)), lineWidth: 1.5)
+        }
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Fan response (Settings)
+
+/// The rules engine's response tuning, shown in the Settings window.
+struct FanResponseSettingsView: View {
+    @ObservedObject var viewModel: FanViewModel
+
+    var body: some View {
+        Form {
+            Section {
+                row("Rise command rate", $viewModel.maximumCommandRiseRatePercentPerSecond, 0.5...10, 0.5, "%/s")
+                row("Fall command rate", $viewModel.maximumCommandFallRatePercentPerSecond, 0.5...10, 0.5, "%/s")
+                row("Cooling hysteresis", $viewModel.coolingTemperatureHysteresis, 0...5, 0.5, "°C")
+                row("Min. target change", $viewModel.minimumCommandChangePercent, 1...5, 1, "%")
+                row("Cooling confirmation", $viewModel.coolingConfirmationSeconds, 0...15, 1, "s")
+            } footer: {
+                Text("Temperature rises use the faster rise rate. A lower target must persist for the selected cooling confirmation time before the gentler fall rate begins; 0 s disables this hold. Requests of 90% or more are applied immediately.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(12)
-        .background(Color.white.opacity(0.02))
-        .cornerRadius(12)
+        .formStyle(.grouped)
+    }
+
+    private func row(
+        _ title: String,
+        _ value: Binding<Double>,
+        _ range: ClosedRange<Double>,
+        _ step: Double,
+        _ unit: String
+    ) -> some View {
+        LabeledContent {
+            HStack {
+                Slider(value: value, in: range, step: step)
+                    .labelsHidden()
+                Text(verbatim: "\(value.wrappedValue.formatted(.number.precision(.fractionLength(1)))) \(unit)")
+                    .monospacedDigit()
+                    .frame(width: 64, alignment: .trailing)
+            }
+        } label: {
+            Text(L10n.text(title))
+        }
     }
 }

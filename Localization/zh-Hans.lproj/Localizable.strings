@@ -43,6 +43,7 @@
 "Min" = "最低";
 "Min. target change" = "最小目标变化";
 "Move Fan Control to Applications before authorizing. The helper tool can’t be configured on a read-only disk image." = "请先将风扇控制移到“应用程序”，再进行授权。辅助工具无法在只读磁盘映像中配置。";
+"Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service." = "请先将风扇控制移到“应用程序”，再进行授权。辅助工具无法在由 iCloud 云盘或其他云服务同步的文件夹中配置。";
 "No temperature data recorded in this time range yet." = "此时间范围内尚无温度数据。";
 "Now" = "现在";
 "Open Fan Control Center..." = "打开风扇控制中心…";
@@ -53,7 +54,7 @@
 "Rise command rate" = "升速指令速率";
 "Select one or more series to display their history." = "选择一个或多个曲线以显示其历史记录。";
 "Set speed to" = "将转速设为";
-"Shared scale: temperature in °C; blue fan target in % (limited to 100%)." = "共用刻度：温度单位为 °C；蓝色风扇目标单位为 %（最高 100%）。";
+"Shared scale: temperature in °C, and the fan target in % (limited to 100%)." = "共用刻度：温度（°C），以及以 % 表示的风扇目标（最高 100%）。";
 "Show %@ temperature in the graph" = "在图表中显示 %@ 温度";
 "Show the highest requested fan speed as a percentage" = "以百分比显示最高请求风扇转速";
 "SMC (System Management Controller) fan modification requires root privileges. A local helper tool is bundled to perform these actions safely. Click below to authorize it (requires administrator password once)." = "修改 SMC（系统管理控制器）风扇设置需要 root 权限。应用内置本地辅助工具以安全执行这些操作。请点击下方进行授权（仅需一次管理员密码）。";
@@ -77,3 +78,38 @@
 "%@ %.0f°" = "%@ %.0f°";
 "%@ --°" = "%@ --°";
 "BAT" = "电池";
+"Run in accessory mode" = "以辅助模式运行";
+
+/* Phase 2: control ownership, safety fallbacks and errors */
+"Fans controlled by macOS" = "风扇由 macOS 控制";
+"Fans under manual control" = "风扇处于手动控制";
+"Fans controlled by rules" = "风扇由规则控制";
+"Sensor data stale" = "传感器数据已过时";
+"Applying fan changes" = "正在应用风扇更改";
+"Dismiss" = "关闭";
+"This Mac has no fans" = "这台 Mac 没有风扇";
+"Temperatures are still recorded above. There is nothing to control." = "上方仍会记录温度。没有可控制的风扇。";
+"Sensor data lost. Fans were returned to macOS." = "传感器数据丢失。风扇已交还 macOS 控制。";
+"Authorize the helper before changing the fans." = "请先授权辅助工具，再更改风扇。";
+"Couldn’t change the fans (%@)." = "无法更改风扇（%@）。";
+"Rules were turned off after repeated fan write failures. Fans were returned to macOS." = "多次写入风扇失败后，规则已关闭。风扇已交还 macOS 控制。";
+"Rules paused while you control the fans manually." = "手动控制风扇期间，规则已暂停。";
+"Couldn’t change Open at Login: %@" = "无法更改登录时打开：%@";
+"Allow Fan Control in System Settings › General › Login Items." = "请在“系统设置 › 通用 › 登录项”中允许 Fan Control。";
+
+/* Phase 3–5: daemon, redesign, Settings window */
+"Enabled" = "已启用";
+"Sensor" = "传感器";
+"Rule type" = "规则类型";
+"Delete" = "删除";
+"Fall command rate" = "下降速率";
+"Mode" = "模式";
+"RPM" = "转/分";
+"Settings" = "设置";
+"General" = "通用";
+"Version" = "版本";
+"20%" = "20%";
+"50%" = "50%";
+"80%" = "80%";
+"Temperature history" = "温度历史";
+"%@: from %@ to %@, now %@" = "%@：从 %@ 到 %@，当前 %@";

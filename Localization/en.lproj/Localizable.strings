@@ -41,6 +41,7 @@
 "Min" = "Min";
 "Min. target change" = "Min. target change";
 "Move Fan Control to Applications before authorizing. The helper tool can’t be configured on a read-only disk image." = "Move Fan Control to Applications before authorizing. The helper tool can’t be configured on a read-only disk image.";
+"Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service." = "Move Fan Control to Applications before authorizing. The helper tool can’t be configured in a folder synced by iCloud Drive or another cloud service.";
 "No temperature data recorded in this time range yet." = "No temperature data recorded in this time range yet.";
 "Now" = "Now";
 "Open Fan Control Center..." = "Open Fan Control Center...";
@@ -51,7 +52,7 @@
 "Rise command rate" = "Rise command rate";
 "Select one or more series to display their history." = "Select one or more series to display their history.";
 "Set speed to" = "Set speed to";
-"Shared scale: temperature in °C; blue fan target in % (limited to 100%)." = "Shared scale: temperature in °C; blue fan target in % (limited to 100%).";
+"Shared scale: temperature in °C, and the fan target in % (limited to 100%)." = "Shared scale: temperature in °C, and the fan target in % (limited to 100%).";
 "Show %@ temperature in the graph" = "Show %@ temperature in the graph";
 "Show the highest requested fan speed as a percentage" = "Show the highest requested fan speed as a percentage";
 "SMC (System Management Controller) fan modification requires root privileges. A local helper tool is bundled to perform these actions safely. Click below to authorize it (requires administrator password once)." = "SMC (System Management Controller) fan modification requires root privileges. A local helper tool is bundled to perform these actions safely. Click below to authorize it (requires administrator password once).";
@@ -76,3 +77,38 @@
 "%@ %.0f°" = "%@ %.0f°";
 "%@ --°" = "%@ --°";
 "BAT" = "BAT";
+"Run in accessory mode" = "Run in accessory mode";
+
+/* Phase 2: control ownership, safety fallbacks and errors */
+"Fans controlled by macOS" = "Fans controlled by macOS";
+"Fans under manual control" = "Fans under manual control";
+"Fans controlled by rules" = "Fans controlled by rules";
+"Sensor data stale" = "Sensor data stale";
+"Applying fan changes" = "Applying fan changes";
+"Dismiss" = "Dismiss";
+"This Mac has no fans" = "This Mac has no fans";
+"Temperatures are still recorded above. There is nothing to control." = "Temperatures are still recorded above. There is nothing to control.";
+"Sensor data lost. Fans were returned to macOS." = "Sensor data lost. Fans were returned to macOS.";
+"Authorize the helper before changing the fans." = "Authorize the helper before changing the fans.";
+"Couldn’t change the fans (%@)." = "Couldn’t change the fans (%@).";
+"Rules were turned off after repeated fan write failures. Fans were returned to macOS." = "Rules were turned off after repeated fan write failures. Fans were returned to macOS.";
+"Rules paused while you control the fans manually." = "Rules paused while you control the fans manually.";
+"Couldn’t change Open at Login: %@" = "Couldn’t change Open at Login: %@";
+"Allow Fan Control in System Settings › General › Login Items." = "Allow Fan Control in System Settings › General › Login Items.";
+
+/* Phase 3–5: daemon, redesign, Settings window */
+"Enabled" = "Enabled";
+"Sensor" = "Sensor";
+"Rule type" = "Rule type";
+"Delete" = "Delete";
+"Fall command rate" = "Fall command rate";
+"Mode" = "Mode";
+"RPM" = "RPM";
+"Settings" = "Settings";
+"General" = "General";
+"Version" = "Version";
+"20%" = "20%";
+"50%" = "50%";
+"80%" = "80%";
+"Temperature history" = "Temperature history";
+"%@: from %@ to %@, now %@" = "%@: from %@ to %@, now %@";
