@@ -74,13 +74,55 @@ struct TriggerRule: Identifiable, Codable, Hashable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
-        sensor = try container.decodeIfPresent(SensorType.self, forKey: .sensor) ?? .cpu
+        // Unknown or differently cased enum values used to fail the whole saved list, and
+        // `loadRules` then replaced every rule with the defaults. Match case-insensitively;
+        // a value that still doesn't match keeps the rule but disables it, so a rule the app
+        // can't understand never forces the fans.
+        var isUnderstood = true
+        let sensorName: String?
+        do {
+            sensorName = try container.decodeIfPresent(String.self, forKey: .sensor)
+        } catch {
+            // Present but not a string (e.g. a number or object): not understood.
+            sensorName = nil
+            isUnderstood = false
+        }
+        if let sensorName {
+            if let match = SensorType.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(sensorName) == .orderedSame }) {
+                sensor = match
+            } else {
+                sensor = .cpu
+                isUnderstood = false
+            }
+        } else {
+            sensor = .cpu
+        }
         thresholdTemp = try container.decodeIfPresent(Double.self, forKey: .thresholdTemp) ?? 45.0
         targetSpeedPercent = try container.decodeIfPresent(Double.self, forKey: .targetSpeedPercent) ?? 50.0
-        ruleType = try container.decodeIfPresent(RuleType.self, forKey: .ruleType) ?? .threshold
+        let ruleTypeName: String?
+        do {
+            ruleTypeName = try container.decodeIfPresent(String.self, forKey: .ruleType)
+        } catch {
+            // Present but not a string (e.g. a number or object): not understood.
+            ruleTypeName = nil
+            isUnderstood = false
+        }
+        if let ruleTypeName {
+            if let match = RuleType.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(ruleTypeName) == .orderedSame }) {
+                ruleType = match
+            } else {
+                ruleType = .threshold
+                isUnderstood = false
+            }
+        } else {
+            ruleType = .threshold
+        }
         minTemp = try container.decodeIfPresent(Double.self, forKey: .minTemp) ?? 40.0
         maxTemp = try container.decodeIfPresent(Double.self, forKey: .maxTemp) ?? 80.0
         minSpeedPercent = try container.decodeIfPresent(Double.self, forKey: .minSpeedPercent) ?? 20.0
         maxSpeedPercent = try container.decodeIfPresent(Double.self, forKey: .maxSpeedPercent) ?? 100.0
+        if !isUnderstood {
+            isEnabled = false
+        }
     }
 }

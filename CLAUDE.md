@@ -116,7 +116,8 @@ KNOWN_ISSUES P2-10).
 `maximumCommandRiseRatePercentPerSecond`, `maximumCommandFallRatePercentPerSecond`,
 `coolingTemperatureHysteresis`, `minimumCommandChangePercent`, `coolingConfirmationSeconds`,
 `tempHistory`, `runInAccessoryMode`, `menuBarShows{FanSpeed,CPUTemp,GPUTemp,BatteryTemp}`,
-`temperatureHistoryDisplayWindow`, `show{CPU,GPU,Battery,FanTarget}History`.
+`temperatureHistoryDisplayWindow`, `show{CPU,GPU,Battery,FanTarget}History`,
+`triggerRulesUnreadableBackup` (written only when saved rules can't be decoded).
 Renaming a key loses user data, so migrate it instead.
 
 ## 4. Domain knowledge
@@ -171,7 +172,8 @@ Renaming a key loses user data, so migrate it instead.
    `pct`. Curve rule: linear `minSpeed…maxSpeed` across `minTemp…maxTemp`, 0 below `minTemp`.
 4. **Deadband** (default 4%) plus a **cooling confirmation** (default 8 s): a lower target has to
    persist before it's accepted.
-5. **Slew limiter**: rise 6 %/s, fall 3 %/s (adjustable 0.5–10).
+5. **Slew limiter**: rise 6 %/s, fall 3 %/s (adjustable 0.5–10). The first demand after the
+   engine starts (or after a release) is applied at once, not ramped (confirmed on hardware).
 6. **Emergency bypass**: a demand ≥ 90% skips steps 4 and 5.
 7. Apply through `applyRulePercentage` when the command moves ≥ 0.1%. When demand reaches 0 and
    the command ramps below 0.5%, `releaseFans()` (a `reset`) hands control back to macOS.

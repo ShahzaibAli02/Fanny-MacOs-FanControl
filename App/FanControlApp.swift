@@ -56,7 +56,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             signal(signalNumber, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)
             source.setEventHandler {
-                NSApplication.shared.terminate(nil)
+                // Not `terminate` directly: this handler is a main-queue block, and while it
+                // runs, `.terminateLater`'s wait can't run other main-queue blocks, so the
+                // reset's completion and the 20 s limit never fired and the app hung on
+                // SIGTERM (found on an M1 Pro). A run-loop block leaves the main queue free.
+                RunLoop.main.perform {
+                    NSApplication.shared.terminate(nil)
+                }
             }
             source.resume()
             signalSources.append(source)

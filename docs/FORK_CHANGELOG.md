@@ -406,6 +406,16 @@ Not yet tested on hardware; see the PR's hardware table.
 - **Apple Silicon `Ftst`** (part of P1-4): when the last manual fan goes back to Auto the app
   sends a full `reset`, which also writes `Ftst=0`.
 
+### Phase 2 hardware follow-up (M1 Pro, 2026-12-09)
+
+- Quit and launch-after-`kill -9` release the fans as designed (both within about 1 s).
+- **SIGTERM no longer hangs the app**: the signal handler now starts quitting from the run
+  loop instead of a main-queue block, which had stopped the reset's completion and the 20 s
+  limit from running. *(Not yet re-tested on hardware.)*
+- **Saved rules can't be wiped by one unreadable value.** Sensor and rule-type names are
+  matched case-insensitively; a rule with an unknown value is kept but disabled; a list that
+  still can't be read is copied to `triggerRulesUnreadableBackup` before the defaults replace it.
+
 ## Known limitations and proposed follow-up
 
 1. **Apple SMC policy is private.** Do not describe this as Apple's fan curve or

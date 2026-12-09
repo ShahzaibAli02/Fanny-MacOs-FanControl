@@ -22,6 +22,12 @@ the 20 s limit can expire before the reset runs.
 **Fix:** the Phase 3 daemon with a lease watchdog that resets to Auto when the app goes quiet
 (see P2-1).
 
+Hardware run on an M1 Pro (MacBookPro18,3, macOS 27.2.1), 2026-12-09: quit released both fans
+about 1 s after the app exited; after `kill -9` the next launch released them within 1 s. SIGTERM
+released the fans but then hung the app, because `terminate` was called from a main-queue block
+that the `.terminateLater` wait couldn't leave. It now goes through `RunLoop.main.perform`
+(re-tested on the M1 Pro: fans released and the app exited in about 1 s).
+
 ### P0-6. Release before sleep is unverified (hypothesis)
 `systemWillSleep` queues a `reset` when the app may be forcing fans, and `systemDidWake` resets
 the filters, the controller state and the sensor watchdog, releases fans still found forced, and
@@ -34,7 +40,7 @@ a fan, sleep within 1 s, read `F0md` and `Ftst` after wake). If it doesn't, an
 
 | # | Location | Issue |
 |---|---|---|
-| P1-4 | `Core/SMC.swift` `setFanMode` | Per-fan Auto on Apple Silicon (`smc-helper set <n> 0`) leaves `Ftst=1`; only `reset` clears it. The app now sends `reset` when the last manual fan goes back to Auto, so it no longer leaves `Ftst=1` with every fan in Auto, but a mixed Manual/Auto state still has `Ftst=1`. *(Hypothesis: macOS may not fully resume control of the Auto fan while `Ftst=1`; needs the experiment in ROADMAP Phase 2 item 8 on an M1–M4.)* |
+| P1-4 | `Core/SMC.swift` `setFanMode` | Per-fan Auto on Apple Silicon (`smc-helper set <n> 0`) leaves `Ftst=1`; only `reset` clears it. The app now sends `reset` when the last manual fan goes back to Auto, so it no longer leaves `Ftst=1` with every fan in Auto, but a mixed Manual/Auto state still has `Ftst=1`. *(Hypothesis: macOS may not fully resume control of the Auto fan while `Ftst=1`. An idle run on an M1 Pro was inconclusive: the normal idle curve there is 0 RPM, and `get` doesn't report `Ftst`. Repeat under `tools/thermal-load` with a way to read `Ftst`.)* |
 
 ## UI
 
@@ -52,6 +58,7 @@ The target phase is in brackets.
 | UI-12 | `Views/ContentView.swift` | The authorization prompt sits below the history chart, so on first launch it's below the fold. [Phase 5] |
 | UI-13 | `ContentView` header with `HiddenTitleBarWindowStyle` | The compact header may overlap the traffic-light buttons. **(hypothesis)** [Phase 5] |
 | UI-14 | All views | No accessibility labels or values anywhere. Plain-style preset buttons have no focus ring, and text shrinks to about 6 pt. [Phase 5] |
+| UI-16 | `TempHistoryChartView` "Now" row | Shows "Fan target 0.0%" while fans are forced, until the first 30 s history sample. Use the live value. [Phase 5] |
 | UI-15 | `FanViewModel.rules` `didSet` | Every tick of a rule slider re-encodes all rules and writes them to UserDefaults. Debounce the save. [Phase 4] |
 
 ## P2: security, architecture, performance, hygiene
