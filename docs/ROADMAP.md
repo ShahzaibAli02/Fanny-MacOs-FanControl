@@ -1,9 +1,11 @@
 # Roadmap: make Fan Control safe, reliable, and beautiful
 
-**Status:** Phase 0 merged (PR #2, includes Amendment A.0). Phase 2 merged (PR #3, hardware
-follow-up PR #4). Phase 1 in review: the rules pipeline is extracted into `Core/Control/RuleController.swift`
-and `TriggerRule.swift` with unit tests (`TemperatureFilter` landed earlier with Phase 2).
-Update this line when a phase's PR merges.
+**Status:** Phases 0, 1, 2 and Phase 4 part 1 merged (PRs #2–#6). Phase 4 part 2, Phase 3 and
+Phase 5 are in review together in one PR (the user asked for one PR). Deviations from the plan:
+the bundle id stays `com.pair.FanControl` (user's choice); the Team ID is a `TEAM_ID` build setting;
+the setuid helper stays as a fallback until the daemon is verified on hardware, so the App Sandbox
+(A.3) waits; no mockup was published before the redesign (user's choice); the `FanViewModel`
+split into `@Observable` models and the ownership unit tests were not done. Phase 6 is next.
 
 ## Context
 A full code review (now in `CLAUDE.md` and `docs/KNOWN_ISSUES.md`, merged in PR #1) found 6 P0

@@ -52,7 +52,7 @@
 "Rise command rate" = "Vitesse de montée de consigne";
 "Select one or more series to display their history." = "Sélectionnez une ou plusieurs courbes pour afficher leur historique.";
 "Set speed to" = "Régler la vitesse sur";
-"Shared scale: temperature in °C; blue fan target in % (limited to 100%)." = "Échelle commune : température en °C ; consigne ventilateur bleue en % (limitée à 100 %).";
+"Shared scale: temperature, and the fan target in % (limited to 100%)." = "Échelle commune : température, et consigne ventilateur en % (limitée à 100 %).";
 "Show %@ temperature in the graph" = "Afficher la température %@ dans le graphique";
 "Show the highest requested fan speed as a percentage" = "Afficher la consigne de ventilateur la plus élevée en pourcentage";
 "SMC (System Management Controller) fan modification requires root privileges. A local helper tool is bundled to perform these actions safely. Click below to authorize it (requires administrator password once)." = "La modification des ventilateurs par le SMC requiert les privilèges administrateur. Un outil auxiliaire local est fourni pour effectuer ces actions en sécurité. Cliquez ci-dessous pour l’autoriser (mot de passe administrateur requis une seule fois).";
@@ -95,3 +95,18 @@
 "Rules paused while you control the fans manually." = "Règles suspendues pendant que vous contrôlez les ventilateurs manuellement.";
 "Couldn’t change Open at Login: %@" = "Impossible de modifier l’ouverture à la connexion : %@";
 "Allow Fan Control in System Settings › General › Login Items." = "Autorisez Fan Control dans Réglages Système › Général › Ouverture.";
+
+/* Phase 3–5: daemon, redesign, Settings window */
+"Enabled" = "Activée";
+"Sensor" = "Capteur";
+"Rule type" = "Type de règle";
+"Delete" = "Supprimer";
+"Fall command rate" = "Taux de descente";
+"Mode" = "Mode";
+"RPM" = "tr/min";
+"Settings" = "Réglages";
+"General" = "Général";
+"Version" = "Version";
+"20%" = "20 %";
+"50%" = "50 %";
+"80%" = "80 %";
