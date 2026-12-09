@@ -113,6 +113,7 @@ to the sources.
 | `Core/Control/TemperatureFilter.swift` | Per-sensor sample validation: bounds, rises accepted at once, large falls after 3 consistent samples, a lost sensor expires after 10 missed samples (unit-tested). |
 | `Core/Control/SensorWatchdog.swift` | Age of the last valid sample: stale after 5 s, release after 10 s (unit-tested). |
 | `Core/Control/ControlOwner.swift` | `system` / `manual` / `rules`. |
+| `Core/Control/ControlOwnership.swift` | Owner transitions (rules on/off, manual, reset, sensor loss, write failures) as pure state returning effects that `FanViewModel.perform` carries out (unit-tested). |
 | `Core/Control/SMCValueDecoding.swift` | Pure decoding of SMC payloads (signed `sp**`, `flt`, `fpe2`, `ui*`) and the `FS!` bitmask; **also compiled into the helper** (unit-tested). |
 | `Core/Localization.swift` | `L10n.text` / `L10n.format` for runtime-built strings. |
 | `Localization/*.lproj` | en (dev), fr (verified), de/es/zh-Hans (unverified). |

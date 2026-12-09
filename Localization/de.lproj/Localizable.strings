@@ -110,3 +110,5 @@
 "20%" = "20 %";
 "50%" = "50 %";
 "80%" = "80 %";
+"Temperature history" = "Temperaturverlauf";
+"%@: from %@ to %@, now %@" = "%@: von %@ bis %@, jetzt %@";

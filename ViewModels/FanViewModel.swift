@@ -108,27 +108,8 @@ class FanViewModel: ObservableObject {
     @Published var isRulesEngineEnabled: Bool = false {
         didSet {
             UserDefaults.standard.set(isRulesEngineEnabled, forKey: "isRulesEngineEnabled")
-            guard isRulesEngineEnabled != oldValue else { return }
-            if isRulesEngineEnabled {
-                // Rules take over from a manual setting: release the manual speeds first, so
-                // fans don't stay forced while no rule demands cooling.
-                if controlOwner == .manual {
-                    manualTargets.removeAll()
-                    releaseFans()
-                }
-                controlOwner = .rules
-                controlNotice = nil
-            } else {
-                // A manual action pauses the rules and sends its own speeds right after, so
-                // it skips the reset (which would otherwise drop those speeds' queue slot).
-                if wasRuleApplied && !isHandingRulesToManual {
-                    releaseFans()
-                }
-                ruleController.reset()
-                if !isHandingRulesToManual {
-                    controlOwner = .system
-                }
-            }
+            guard isRulesEngineEnabled != oldValue, !isSyncingOwnership else { return }
+            perform(ownership.setRulesEnabled(isRulesEngineEnabled, ruleWasApplied: wasRuleApplied))
         }
     }
     @Published var maximumCommandRiseRatePercentPerSecond: Double = 6.0 {
@@ -178,14 +159,42 @@ class FanViewModel: ObservableObject {
     private var sensorWatchdog = SensorWatchdog(now: Date())
     private var didReleaseForSensorLoss = false
 
+    /// Owner, rules switch, manual targets and write-failure count (`Core/Control`, unit-tested).
+    private var ownership = ControlOwnership()
     /// RPM the user chose per fan while the owner is `.manual`; re-applied after wake.
-    private var manualTargets: [Int: Int] = [:]
-    /// Set while a manual action turns the rules engine off (see `isRulesEngineEnabled`).
-    private var isHandingRulesToManual = false
-    /// Consecutive failed fan writes; the rules engine is turned off after three.
-    private var consecutiveWriteFailures = 0
+    private var manualTargets: [Int: Int] { ownership.manualTargets }
+    /// Set while `syncOwnership` mirrors the rules switch, so its `didSet` doesn't re-enter.
+    private var isSyncingOwnership = false
     private var lastFailedCommandWasReset = false
-    private let maximumConsecutiveWriteFailures = 3
+
+    /// Mirrors `ownership` into the published properties, then carries out its effects.
+    private func perform(_ effects: [OwnershipEffect]) {
+        if controlOwner != ownership.owner { controlOwner = ownership.owner }
+        if isRulesEngineEnabled != ownership.isRulesEngineEnabled {
+            isSyncingOwnership = true
+            isRulesEngineEnabled = ownership.isRulesEngineEnabled
+            isSyncingOwnership = false
+        }
+        var didRelease = false
+        for effect in effects {
+            switch effect {
+            case .releaseFans:
+                if !didRelease { didRelease = true; releaseFans() }
+            case .resetRuleController:
+                ruleController.reset()
+            case .forgetAppliedRuleCommand:
+                ruleController.forgetAppliedCommand()
+            case .clearNotice:
+                controlNotice = nil
+            case .notice(.rulesPausedForManual):
+                controlNotice = L10n.text("Rules paused while you control the fans manually.")
+            case .notice(.sensorDataLost):
+                controlNotice = L10n.text("Sensor data lost. Fans were returned to macOS.")
+            case .notice(.rulesOffAfterWriteFailures):
+                controlNotice = L10n.text("Rules were turned off after repeated fan write failures. Fans were returned to macOS.")
+            }
+        }
+    }
 
     /// Between `willSleep` and the first valid sample after wake, nothing is written.
     private var isSuspendedForSleep = false
@@ -523,13 +532,7 @@ class FanViewModel: ObservableObject {
         // Without readings the rules can't react to heat and a manual speed may no longer fit
         // the load, so macOS takes over (CLAUDE.md invariant 1). The rules engine stays on and
         // resumes when readings return; a manual setting ends.
-        if controlOwner == .manual {
-            manualTargets.removeAll()
-            controlOwner = .system
-        }
-        ruleController.reset()
-        releaseFans()
-        controlNotice = L10n.text("Sensor data lost. Fans were returned to macOS.")
+        perform(ownership.sensorDataLost())
     }
 
     // MARK: - Sleep and wake (P0-6)
@@ -656,8 +659,10 @@ class FanViewModel: ObservableObject {
         guard let failure else {
             // A successful reset says nothing about why a `set` failed, so only a successful
             // `set` clears a `set` failure (and the failure count).
+            perform(ownership.writeFinished(
+                isReset: command == .reset, succeeded: true,
+                isTerminating: isTerminating, ruleWasApplied: wasRuleApplied))
             if command != .reset {
-                consecutiveWriteFailures = 0
                 fanCommandError = nil
             } else if lastFailedCommandWasReset {
                 fanCommandError = nil
@@ -665,25 +670,13 @@ class FanViewModel: ObservableObject {
             return
         }
         lastFailedCommandWasReset = command == .reset
-        if command != .reset { consecutiveWriteFailures += 1 }
         let detail = status.isEmpty ? failure : "\(failure): \(status)"
         fanCommandError = L10n.format("Couldn’t change the fans (%@).", detail)
 
-        guard command != .reset, !isTerminating else { return }
-        // A failed `set` may have left the fan half-configured, so hand every fan back.
-        if controlOwner == .manual {
-            manualTargets.removeAll()
-            controlOwner = .system
-        }
-        if isRulesEngineEnabled && consecutiveWriteFailures >= maximumConsecutiveWriteFailures {
-            isRulesEngineEnabled = false  // sets the owner to macOS
-            releaseFans()
-            controlNotice = L10n.text("Rules were turned off after repeated fan write failures. Fans were returned to macOS.")
-            return
-        }
-        // Let the rules engine retry from scratch on the next poll.
-        ruleController.forgetAppliedCommand()
-        releaseFans()
+        // A failed `set` hands every fan back; three in a row turn the rules engine off.
+        perform(ownership.writeFinished(
+            isReset: command == .reset, succeeded: false,
+            isTerminating: isTerminating, ruleWasApplied: wasRuleApplied))
     }
 
     func dismissFanCommandError() {
@@ -703,13 +696,7 @@ class FanViewModel: ObservableObject {
 
     /// Any manual action takes control from the rules engine (and from macOS).
     private func takeManualControl() {
-        if isRulesEngineEnabled {
-            isHandingRulesToManual = true
-            isRulesEngineEnabled = false
-            isHandingRulesToManual = false
-            controlNotice = L10n.text("Rules paused while you control the fans manually.")
-        }
-        controlOwner = .manual
+        perform(ownership.takeManualControl())
     }
 
     /// The RPM a fan starts at when it switches to Manual: its current target, or its actual
@@ -725,12 +712,12 @@ class FanViewModel: ObservableObject {
     }
 
     private func setManual(fan: FanJSON, rpm: Int) {
-        manualTargets[fan.id] = rpm
+        ownership.setManualTarget(fanID: fan.id, rpm: rpm)
         setFanMode(fanId: fan.id, mode: 1, speed: rpm)
     }
 
     private func setAutomatic(fan: FanJSON) {
-        manualTargets.removeValue(forKey: fan.id)
+        _ = ownership.setAutomatic(fanIDs: [fan.id])
         setFanMode(fanId: fan.id, mode: 0)
     }
 
@@ -739,8 +726,7 @@ class FanViewModel: ObservableObject {
         guard !targets.isEmpty, canWriteFans() else { return }
 
         if FanMath.isAutomaticMode(mode) {
-            for fan in targets { manualTargets.removeValue(forKey: fan.id) }
-            if manualTargets.isEmpty {
+            if ownership.setAutomatic(fanIDs: targets.map(\.id)) {
                 // The last manual fan went back to Auto: a full reset also ends the Apple
                 // Silicon fan-test unlock (P1-4) and returns control to macOS.
                 resetAll()
@@ -783,12 +769,7 @@ class FanViewModel: ObservableObject {
     /// The user's Reset: every fan back to macOS, and the rules engine off
     /// (CLAUDE.md invariant 1).
     func resetAll() {
-        manualTargets.removeAll()
-        if isRulesEngineEnabled {
-            isRulesEngineEnabled = false
-        }
-        controlOwner = .system
-        releaseFans()
+        perform(ownership.reset(ruleWasApplied: wasRuleApplied))
     }
 
     /// Queues a reset without changing the owner.
@@ -977,6 +958,11 @@ class FanViewModel: ObservableObject {
     /// The history graph has one fan-target series. When fans differ, record the
     /// highest SMC target percentage so the trace remains conservative and useful
     /// for comparing thermal demand with the strongest commanded cooling response.
+    /// The highest fan target now, rounded to 0.1% so the chart redraws only when it changes.
+    var liveFanTargetPercent: Double? {
+        highestFanTargetPercent().map { ($0 * 10).rounded() / 10 }
+    }
+
     private func highestFanTargetPercent() -> Double? {
         fans.compactMap { fan -> Double? in
             let range = fan.maxSpeed - fan.minSpeed

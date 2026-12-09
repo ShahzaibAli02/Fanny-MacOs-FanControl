@@ -7,6 +7,7 @@ import Charts
 struct TempHistoryChartView: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.compactLayout == rhs.compactLayout
+            && lhs.liveFanTargetPercent == rhs.liveFanTargetPercent
             && lhs.history.count == rhs.history.count
             && lhs.history.first?.id == rhs.history.first?.id
             && lhs.history.last?.id == rhs.history.last?.id
@@ -51,6 +52,9 @@ struct TempHistoryChartView: View, Equatable {
 
     let history: [TempRecord]
     let compactLayout: Bool
+    /// The fan target now (rounded by the view model), so "Now" doesn't wait for the next 30 s
+    /// history sample (UI-16).
+    var liveFanTargetPercent: Double? = nil
 
     @State private var hoveredTime: Date? = nil
     @AppStorage("temperatureHistoryDisplayWindow") private var timeWindowRawValue = TimeWindow.twoHours.rawValue
@@ -234,6 +238,41 @@ struct TempHistoryChartView: View, Equatable {
         }
     }
 
+    /// The latest point of each series, with the fan target replaced by its live value.
+    private func livePoints(
+        _ series: [ChartSeries],
+        in pointsBySeries: [ChartSeries: [ChartPoint]],
+        now: Date
+    ) -> [ChartPoint] {
+        series.compactMap { item -> ChartPoint? in
+            if item == .fanTarget, let live = liveFanTargetPercent {
+                return ChartPoint(id: "live-fan-target", series: .fanTarget, time: now, value: live)
+            }
+            return pointsBySeries[item]?.last
+        }
+    }
+
+    /// What VoiceOver reads for the chart: each series' range in the window and its latest value.
+    private func accessibilitySummary(
+        _ series: [ChartSeries],
+        in pointsBySeries: [ChartSeries: [ChartPoint]],
+        latest: [ChartPoint]
+    ) -> String {
+        series.compactMap { item -> String? in
+            guard let values = pointsBySeries[item]?.map(\.value),
+                  let low = values.min(), let high = values.max(),
+                  let now = latest.first(where: { $0.series == item })?.value else { return nil }
+            return L10n.format(
+                "%@: from %@ to %@, now %@",
+                seriesName(item),
+                formatted(low, series: item),
+                formatted(high, series: item),
+                formatted(now, series: item)
+            )
+        }
+        .joined(separator: "; ")
+    }
+
     private static func scaleMaximum(for points: [ChartPoint]) -> Double {
         let highest: Double = points.map(\.value).max() ?? 0
         return max(105.0, (highest / 5.0).rounded(.up) * 5.0)
@@ -253,7 +292,7 @@ struct TempHistoryChartView: View, Equatable {
         // This is the one values strip for the chart: live values normally,
         // or values at the inspected instant while the pointer is in the graph.
         let inspectionPoints: [ChartPoint] = hoverPoints.isEmpty
-            ? displayedSeries.compactMap { pointsBySeries[$0]?.last }
+            ? livePoints(displayedSeries, in: pointsBySeries, now: now)
             : hoverPoints
         let chartScaleMaximum: Double = Self.scaleMaximum(for: allPoints)
 
@@ -289,6 +328,13 @@ struct TempHistoryChartView: View, Equatable {
                     now: now,
                     chartScaleMaximum: chartScaleMaximum
                 )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Temperature history"))
+                .accessibilityValue(Text(accessibilitySummary(
+                    displayedSeries,
+                    in: pointsBySeries,
+                    latest: livePoints(displayedSeries, in: pointsBySeries, now: now)
+                )))
             }
         }
         .onChange(of: displayedSeries) { _, _ in

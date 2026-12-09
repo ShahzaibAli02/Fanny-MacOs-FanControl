@@ -53,8 +53,7 @@ The target phase is in brackets.
 
 | # | Location | Issue |
 |---|---|---|
-| UI-14 | All views | Partly fixed in Phase 5: text styles instead of tiny point sizes, no `minimumScaleFactor`, standard (focusable) buttons, labels and values on the fan gauge, sliders and status. Still missing: a VoiceOver summary of the chart, and a keyboard-navigation pass on hardware. |
-| UI-16 | `TempHistoryChartView` "Now" row | Shows "Fan target 0.0%" while fans are forced, until the first 30 s history sample. Use the live value. [Phase 5] |
+| UI-14 | All views | Partly fixed in Phase 5: text styles instead of tiny point sizes, no `minimumScaleFactor`, standard (focusable) buttons, labels and values on the fan gauge, sliders and status. The chart now has a VoiceOver summary (each series' range and latest value). Still missing: a keyboard-navigation pass on hardware. |
 
 ## P2: security, architecture, performance, hygiene
 
@@ -69,11 +68,12 @@ The target phase is in brackets.
   second. The setuid fallback still spawns one.
 - **P2-5 Structure.** `FanViewModel` is still a ~950-line object (IPC, ownership, sleep and
   termination, settings) and isn't `@MainActor`. The rules pipeline (`RuleController`) and history
-  storage (`HistoryStore`) are now separate; ownership and settings remain to be split out.
+  storage (`HistoryStore`) and owner transitions (`ControlOwnership`) are now separate; settings
+  and the sleep/termination flow remain to be split out.
 - **P2-6 Test coverage.** `swift test` covers the rules pipeline, rule decoding, history storage,
   `FanMath`, `ThresholdLatch`, the write coalescer, `HelperProcess`, `TemperatureFilter`,
-  `SensorWatchdog` and SMC value decoding. The ownership logic (manual vs rules vs system, sleep,
-  watchdog release) still lives in `FanViewModel` and can't be tested yet.
+  `SensorWatchdog`, SMC value decoding and owner transitions (`ControlOwnership`). Sleep and wake
+  sequencing still lives in `FanViewModel` and isn't unit-tested.
 - **P2-7 Build and identity.** Bundle id stays `com.pair.FanControl` (the user's choice).
   `build.sh` now makes an `.icns`, signs every binary with the hardened runtime and a timestamp,
   and notarizes and staples when `NOTARY_PROFILE` is set (untested: needs the user's Developer

@@ -1,11 +1,11 @@
 # Roadmap: make Fan Control safe, reliable, and beautiful
 
-**Status:** Phases 0, 1, 2 and Phase 4 part 1 merged (PRs #2–#6). Phase 4 part 2, Phase 3 and
-Phase 5 are in review together in one PR (the user asked for one PR). Deviations from the plan:
-the bundle id stays `com.pair.FanControl` (user's choice); the Team ID is a `TEAM_ID` build setting;
-the setuid helper stays as a fallback until the daemon is verified on hardware, so the App Sandbox
-(A.3) waits; no mockup was published before the redesign (user's choice); the `FanViewModel`
-split into `@Observable` models and the ownership unit tests were not done. Phase 6 is next.
+**Status:** Phases 0–5 merged (PRs #2–#8). Deviations from the plan: the bundle id stays
+`com.pair.FanControl` (user's choice); the Team ID is a `TEAM_ID` build setting; the setuid helper
+stays as a fallback until the daemon is verified on hardware, so the App Sandbox (A.3) waits; no
+mockup was published before the redesign (user's choice). Owner transitions moved into the tested
+`ControlOwnership`; the full split into `@Observable` models was not done. Hardware verification
+waits until the end (user's choice). Phase 6 is next.
 
 ## Context
 A full code review (now in `CLAUDE.md` and `docs/KNOWN_ISSUES.md`, merged in PR #1) found 6 P0
