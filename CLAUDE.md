@@ -85,7 +85,9 @@ to the sources.
 | `App/FanControlApp.swift` | `AppDelegate`: owns `FanViewModel`, applies the activation policy before launch, releases the fans on quit/SIGTERM/SIGINT/SIGHUP (`.terminateLater`, 20 s limit). `WindowGroup(id: "main")`, and the `MenuBarExtra` menu and label as separate observed views. |
 | `Core/SMC.swift` | Low-level SMC driver; **compiled into both binaries**. Reads/writes keys, runs the Intel `FS!` and Apple Silicon `Ftst` sequences. `getValue(_:allowZero:)` treats an all-zero payload as missing unless `allowZero` (fan count, RPMs) or a mode key. Based on exelban/Stats. |
 | `Helper/main.swift` | CLI. Validates `fanId < min(FNum, 10)` and `speed > 0`. A missing or zero `FNum` reports `"fans":[]` with temperatures (fanless Macs). Picks temps: **CPU = max** valid of its key list, **GPU/battery = first** valid. **Redeclares `FanJSON`/`SystemStatusJSON`; keep it in sync with `Models/FanJSON.swift`.** |
-| `Models/FanJSON.swift` | `FanJSON`, `SystemStatusJSON`, `TriggerRule` (threshold or curve; tolerant `Decodable`). |
+| `Models/FanJSON.swift` | `FanJSON`, `SystemStatusJSON`. |
+| `Core/Control/TriggerRule.swift` | `TriggerRule` (threshold or curve; tolerant `Decodable`; persisted as `triggerRules`). |
+| `Core/Control/RuleController.swift` | The rules → command pipeline below: `ResponseSettings`, `RuleEvaluator`, `RuleController.evaluate` → `RuleCommand` (unit-tested). |
 | `Models/TempRecord.swift` | History sample: cpu, gpu, battery, and `fanTargetPercent` (highest across fans). |
 | `ViewModels/FanViewModel.swift` | Everything else: auth check and AppleScript authorize, 1 s poll (`.common` run-loop mode), sample validation, control owner (§4), control pipeline (§4), write results and errors, sleep/wake, sensor watchdog, termination, history (30 s samples kept for 24 h, in UserDefaults), menu bar title, autostart (`SMAppService.mainApp`), activation policy. |
 | `Views/ContentView.swift` | Layout: header with owner pill → banners → history chart → auth card → fan rows (or "no fans") → rules → app settings. Compact layout below 900 pt height. Holds `WindowAccessor` and `MainWindowDelegate`; closing the window hides it. |
@@ -159,7 +161,7 @@ Renaming a key loses user data, so migrate it instead.
   Only `reset` writes `Ftst=0` afterwards.
 - Every percentage is per fan: `rpm = Mn + pct × (Mx − Mn)`.
 
-### Rules → command pipeline (`FanViewModel.evaluateRules`, once per poll)
+### Rules → command pipeline (`RuleController`, run by `FanViewModel.evaluateRules` once per poll)
 1. **Sample validation** (`TemperatureFilter`, one per sensor). Valid bounds: CPU/GPU 10–115 °C,
    battery 5–70 °C. A rise is accepted at once. A fall of more than 25 °C (battery: 8 °C) is
    accepted after 3 consistent samples. After 10 missing or invalid samples the sensor reads nil,
@@ -172,8 +174,10 @@ Renaming a key loses user data, so migrate it instead.
    `pct`. Curve rule: linear `minSpeed…maxSpeed` across `minTemp…maxTemp`, 0 below `minTemp`.
 4. **Deadband** (default 4%) plus a **cooling confirmation** (default 8 s): a lower target has to
    persist before it's accepted.
-5. **Slew limiter**: rise 6 %/s, fall 3 %/s (adjustable 0.5–10). The first demand after the
-   engine starts (or after a release) is applied at once, not ramped (confirmed on hardware).
+5. **Slew limiter**: rise 6 %/s, fall 3 %/s (adjustable 0.5–10). The very first evaluation after
+   the engine starts, a release or a reset is applied at once, not ramped (confirmed on hardware).
+   Polls without demand prime the limiter at 0%, so a demand that appears later ramps in at the
+   rise rate unless it is ≥ 90%.
 6. **Emergency bypass**: a demand ≥ 90% skips steps 4 and 5.
 7. Apply through `applyRulePercentage` when the command moves ≥ 0.1%. When demand reaches 0 and
    the command ramps below 0.5%, `releaseFans()` (a `reset`) hands control back to macOS.

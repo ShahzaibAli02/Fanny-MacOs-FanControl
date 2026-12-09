@@ -119,9 +119,7 @@ class FanViewModel: ObservableObject {
                 if wasRuleApplied && !isHandingRulesToManual {
                     releaseFans()
                 }
-                wasRuleApplied = false
-                lastSetSpeedPercent = nil
-                resetRuleResponse()
+                ruleController.reset()
                 if !isHandingRulesToManual {
                     controlOwner = .system
                 }
@@ -159,23 +157,13 @@ class FanViewModel: ObservableObject {
             UserDefaults.standard.set(coolingConfirmationSeconds, forKey: "coolingConfirmationSeconds")
         }
     }
-    private var wasRuleApplied = false
-    private var lastSetSpeedPercent: Double? = nil
-    private var filteredRuleTargetPercent: Double? = nil
-    private var deadbandedRuleTargetPercent: Double? = nil
-    private var lastRuleEvaluationDate: Date? = nil
-    private var heldControlTemperatures: [TriggerRule.SensorType: Double] = [:]
-    /// On/off state of threshold rules; releases only at threshold − hysteresis (P1-16).
-    private var thresholdLatch = ThresholdLatch()
+    /// The rules → command pipeline (hysteresis, latch, deadband, slew limit, release).
+    private var ruleController = RuleController()
+    private var wasRuleApplied: Bool { ruleController.isApplied }
     /// Fan writes run one at a time; only the latest pending command per fan is kept, and a
     /// reset drops pending sets (CLAUDE.md invariant 4). Accessed on the main thread only.
     private var fanCommands = FanCommandCoalescer()
     private let fanCommandQueue = DispatchQueue(label: "com.pair.FanControl.fan-commands", qos: .userInitiated)
-    private var pendingCoolingTargetPercent: Double? = nil
-    private var coolingConfirmationStartDate: Date? = nil
-
-    private let emergencyBypassPercent = 90.0
-    private let releaseToAutoPercent = 0.5
 
     /// Sample validation per sensor; accepts a real level change instead of freezing (P0-2).
     private var cpuFilter = TemperatureFilter.dieTemperature()
@@ -459,9 +447,7 @@ class FanViewModel: ObservableObject {
             manualTargets.removeAll()
             controlOwner = .system
         }
-        wasRuleApplied = false
-        lastSetSpeedPercent = nil
-        resetRuleResponse()
+        ruleController.reset()
         releaseFans()
         controlNotice = L10n.text("Sensor data lost. Fans were returned to macOS.")
     }
@@ -491,9 +477,7 @@ class FanViewModel: ObservableObject {
         if fansMayBeForced {
             releaseFans()
         }
-        wasRuleApplied = false
-        lastSetSpeedPercent = nil
-        resetRuleResponse()
+        ruleController.reset()
     }
 
     private func systemDidWake() {
@@ -620,8 +604,7 @@ class FanViewModel: ObservableObject {
             return
         }
         // Let the rules engine retry from scratch on the next poll.
-        wasRuleApplied = false
-        lastSetSpeedPercent = nil
+        ruleController.forgetAppliedCommand()
         releaseFans()
     }
 
@@ -801,205 +784,34 @@ class FanViewModel: ObservableObject {
         }
     }
 
-    private func resetRuleResponse() {
-        filteredRuleTargetPercent = nil
-        deadbandedRuleTargetPercent = nil
-        lastRuleEvaluationDate = nil
-        heldControlTemperatures.removeAll()
-        thresholdLatch.reset()
-        clearCoolingConfirmation()
+    private var responseSettings: ResponseSettings {
+        ResponseSettings(
+            maximumRiseRatePercentPerSecond: maximumCommandRiseRatePercentPerSecond,
+            maximumFallRatePercentPerSecond: maximumCommandFallRatePercentPerSecond,
+            coolingTemperatureHysteresis: coolingTemperatureHysteresis,
+            minimumCommandChangePercent: minimumCommandChangePercent,
+            coolingConfirmationSeconds: coolingConfirmationSeconds
+        )
     }
 
-    /// Lets temperature increases through immediately, but holds the last accepted
-    /// temperature while cooling until it has fallen by the selected deadband. This
-    /// avoids small sensor fluctuations repeatedly reducing and restoring fan demand.
-    private func temperatureForFanControl(
-        _ temperature: Double,
-        sensor: TriggerRule.SensorType
-    ) -> Double {
-        guard let heldTemperature = heldControlTemperatures[sensor] else {
-            heldControlTemperatures[sensor] = temperature
-            return temperature
-        }
-
-        let hysteresis = max(coolingTemperatureHysteresis, 0)
-        if temperature >= heldTemperature || temperature <= heldTemperature - hysteresis {
-            heldControlTemperatures[sensor] = temperature
-            return temperature
-        }
-
-        return heldTemperature
-    }
-
-    /// Ignores small demand changes before they reach the command-rate limiter.
-    /// Downward changes also need a sustained lower thermal demand, which avoids
-    /// releasing fan speed for a short-lived dip in CPU or GPU power.
-    private func deadbandedRuleTarget(toward desiredPercent: Double, now: Date) -> Double {
-        guard let previous = deadbandedRuleTargetPercent else {
-            deadbandedRuleTargetPercent = desiredPercent
-            clearCoolingConfirmation()
-            return desiredPercent
-        }
-
-        if desiredPercent >= emergencyBypassPercent {
-            deadbandedRuleTargetPercent = desiredPercent
-            clearCoolingConfirmation()
-            return desiredPercent
-        }
-
-        let change = desiredPercent - previous
-        if change >= 0 {
-            // A renewed thermal demand cancels any pending cooling release.
-            clearCoolingConfirmation()
-            if change >= minimumCommandChangePercent {
-                deadbandedRuleTargetPercent = desiredPercent
-            }
-            return deadbandedRuleTargetPercent ?? desiredPercent
-        }
-
-        // A thermal recovery that reverses before being confirmed starts the
-        // confirmation interval again, even if it remains below the current target.
-        if let pendingTarget = pendingCoolingTargetPercent,
-           desiredPercent > pendingTarget {
-            pendingCoolingTargetPercent = desiredPercent
-            coolingConfirmationStartDate = now
-        }
-
-        guard abs(change) >= minimumCommandChangePercent else {
-            return previous
-        }
-
-        let confirmationInterval = max(coolingConfirmationSeconds, 0)
-        guard confirmationInterval > 0 else {
-            deadbandedRuleTargetPercent = desiredPercent
-            clearCoolingConfirmation()
-            return desiredPercent
-        }
-
-        if pendingCoolingTargetPercent == nil {
-            pendingCoolingTargetPercent = desiredPercent
-            coolingConfirmationStartDate = now
-            return previous
-        }
-
-        pendingCoolingTargetPercent = min(pendingCoolingTargetPercent ?? desiredPercent, desiredPercent)
-        guard let startDate = coolingConfirmationStartDate,
-              now.timeIntervalSince(startDate) >= confirmationInterval else {
-            return previous
-        }
-
-        let confirmedTarget = pendingCoolingTargetPercent ?? desiredPercent
-        deadbandedRuleTargetPercent = confirmedTarget
-        clearCoolingConfirmation()
-        return confirmedTarget
-    }
-
-    private func clearCoolingConfirmation() {
-        pendingCoolingTargetPercent = nil
-        coolingConfirmationStartDate = nil
-    }
-
-    /// Moves the automatic command at a bounded, predictable rate. This is a
-    /// slew-rate limiter, rather than a time-constant filter: it gives the same
-    /// maximum command change per second for a small or large temperature step.
-    /// Heating uses a higher configurable rate than cooling by default, so the
-    /// controller can react promptly to load while releasing fan speed gently.
-    private func filteredRuleTarget(toward desiredPercent: Double, now: Date) -> Double {
-        defer { lastRuleEvaluationDate = now }
-
-        guard let previous = filteredRuleTargetPercent,
-              let previousDate = lastRuleEvaluationDate else {
-            // Apply the first demand immediately; this is the conservative choice.
-            filteredRuleTargetPercent = desiredPercent
-            return desiredPercent
-        }
-
-        // Do not delay a high-speed safety request.
-        if desiredPercent >= emergencyBypassPercent {
-            filteredRuleTargetPercent = desiredPercent
-            return desiredPercent
-        }
-
-        let elapsed = max(now.timeIntervalSince(previousDate), 0.01)
-        let change = desiredPercent - previous
-        let maximumRate = change >= 0
-            ? maximumCommandRiseRatePercentPerSecond
-            : maximumCommandFallRatePercentPerSecond
-        let maximumChange = max(maximumRate, 0.1) * elapsed
-        let filtered = previous + min(max(change, -maximumChange), maximumChange)
-
-        filteredRuleTargetPercent = filtered
-        return filtered
-    }
-    
+    /// Runs the rules pipeline once (every poll) and sends its command. The logic lives in
+    /// `RuleController` (Core/Control), where it is unit-tested.
     func evaluateRules() {
         guard isRulesEngineEnabled, isAuthorized, !isSuspendedForSleep, !isTerminating, !fans.isEmpty else { return }
-        
-        var maxTargetPercent: Double? = nil
-        thresholdLatch.retain(only: Set(rules.filter { $0.isEnabled && $0.ruleType == .threshold }.map(\.id)))
-
-        for rule in rules where rule.isEnabled {
-            guard let measuredTemp = getTempFor(sensor: rule.sensor) else { continue }
-            let currentTemp = temperatureForFanControl(measuredTemp, sensor: rule.sensor)
-            
-            if rule.ruleType == .threshold {
-                // The latch applies the hysteresis around the rule's own threshold, using the
-                // measured temperature so a rise is never delayed.
-                if thresholdLatch.isActive(
-                    ruleID: rule.id,
-                    temperature: measuredTemp,
-                    threshold: rule.thresholdTemp,
-                    hysteresis: coolingTemperatureHysteresis
-                ) {
-                    if maxTargetPercent == nil || rule.targetSpeedPercent > maxTargetPercent! {
-                        maxTargetPercent = rule.targetSpeedPercent
-                    }
-                }
-            } else if rule.ruleType == .curve {
-                if currentTemp >= rule.minTemp {
-                    let range = rule.maxTemp - rule.minTemp
-                    let tempDiff = currentTemp - rule.minTemp
-                    let speedDiff = rule.maxSpeedPercent - rule.minSpeedPercent
-                    
-                    var calculatedPercent = rule.minSpeedPercent
-                    if range > 0 {
-                        let ratio = min(max(tempDiff / range, 0.0), 1.0)
-                        calculatedPercent = rule.minSpeedPercent + ratio * speedDiff
-                    }
-                    
-                    if maxTargetPercent == nil || calculatedPercent > maxTargetPercent! {
-                        maxTargetPercent = calculatedPercent
-                    }
-                }
-            }
+        var temperatures: [TriggerRule.SensorType: Double] = [:]
+        for sensor in TriggerRule.SensorType.allCases {
+            temperatures[sensor] = getTempFor(sensor: sensor)
         }
-        
-        let desiredPercent = maxTargetPercent ?? 0.0
-        let now = Date()
-        let stabilizedPercent = deadbandedRuleTarget(toward: desiredPercent, now: now)
-        let filteredPercent = filteredRuleTarget(toward: stabilizedPercent, now: now)
-
-        // When all rules clear, ramp down to the physical fan minimum first, then
-        // yield control back to macOS instead of switching to Auto abruptly.
-        if desiredPercent > 0.0 || filteredPercent > releaseToAutoPercent {
-            let requiresEmergencyIncrease = stabilizedPercent >= emergencyBypassPercent
-                && (lastSetSpeedPercent == nil || filteredPercent > lastSetSpeedPercent!)
-            if !wasRuleApplied ||
-                lastSetSpeedPercent == nil ||
-                requiresEmergencyIncrease ||
-                abs(filteredPercent - lastSetSpeedPercent!) >= 0.1 {
-                applyRulePercentage(min(max(filteredPercent, 0.0), 100.0) / 100.0)
-                lastSetSpeedPercent = filteredPercent
-                wasRuleApplied = true
-            }
-        } else if wasRuleApplied {
+        switch ruleController.evaluate(rules: rules, temperatures: temperatures, settings: responseSettings, now: Date()) {
+        case .none:
+            break
+        case .apply(let percent):
+            applyRulePercentage(percent / 100)
+        case .release:
             releaseFans()
-            wasRuleApplied = false
-            lastSetSpeedPercent = nil
-            resetRuleResponse()
         }
     }
-    
+
     func getTempFor(sensor: TriggerRule.SensorType) -> Double? {
         switch sensor {
         case .cpu: return cpuTemp
