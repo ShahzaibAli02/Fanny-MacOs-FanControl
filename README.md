@@ -1,129 +1,120 @@
-# macOS Fan Control Utility
+# Fan Control for macOS
 
-A sleek, native SwiftUI macOS application designed for real-time monitoring and manual/automated control of MacBook fan speeds. Compatible with both Intel and Apple Silicon (M1/M2/M3/M4/M5+) architectures.
+A native SwiftUI app that shows and controls your Mac's fans, on Apple Silicon and Intel.
+It is built to be safe first: whatever happens to the app, the fans go back to macOS's own
+automatic control.
 
-![Main dashboard](screenshot.png)
+> Screenshots below show an earlier version of the interface. They will be replaced after the
+> redesigned version is checked on hardware.
 
-![Dashboard with temperature history](screenshot1.png)
-
-![Rules engine and setup details](screnshoot2.png)
-
-
-It features a dual-component design: a sandboxed SwiftUI GUI front-end that communicates with a privileged command-line helper (`smc-helper`) to securely read and write System Management Controller (SMC) registers.
+![Main window](screenshot.png)
 
 ---
 
 ## Features
 
-- **Real-Time RPM Monitor**: Displays actual fan speeds with a custom rotating vector fan blade animation that responds to changes in RPM.
-- **Auto-Trigger Rules Engine**: Set custom, automated temperature rules for **CPU**, **GPU**, or **Battery** (e.g., _if CPU ≥ 75°C, override all fans to 80%_). Multiple active rules are evaluated dynamically, prioritizing the highest safety speed, and automatically returning control to macOS once the sensors cool down.
-- **Stable Automatic Response**: Independently configurable rise (default 6%/s) and fall (default 3%/s) command rates, cooling hysteresis (default 5°C), a target deadband (default 4%), and an 8-second cooling confirmation reduce audible target hunting while retaining a prompt thermal response. Requests of 90% or more bypass the rate limit.
-- **Manual Mode Controls**: Precise target speed adjustment sliders.
-- **Quick Presets**: Set speed thresholds instantly using the **Min**, **20%**, **50%**, **80%**, or **Max** buttons.
-- **Linked Fan Tuning**: Option to sync adjustments across all system fans simultaneously.
-- **System Metrics**: Monitors battery and sensor temperatures alongside active speed states.
-- **Safety Mode**: Instantly yields control back to macOS automatic management when closed or reset.
-- **Native macOS localization**: Automatically follows the system or per-app language setting, with English, French, German, Spanish, and Simplified Chinese included. English and French have been manually verified; the other translations still need native-speaker review.
+- **Live readings:** each fan's speed in a ring gauge around an animated fan, plus CPU, GPU and
+  battery temperatures in your preferred unit.
+- **Always clear who is in control:** a status pill shows **macOS**, **Manual** or **Rules**,
+  in the window and in the menu bar.
+- **Manual control:** Auto or Manual per fan, a speed slider, and presets (Min, 20%, 50%, 80%, Max).
+  Linked fans follow the same percentage of their own range.
+- **Rules:** threshold rules ("if CPU ≥ 75 °C, run the fans at 80%") or curve rules (a linear
+  ramp between two temperatures), each with a small preview. The highest demand wins, and the
+  fans go back to macOS when no rule needs them.
+- **Calm response:** cooling hysteresis, a deadband, a cooling confirmation and rise/fall rate
+  limits stop the fans from hunting. A rise in temperature is never delayed, and a demand of 90%
+  or more skips the smoothing. Tune it in **Settings › Fan response**.
+- **History:** a chart of temperatures and the fan target over the last hours (up to 24 h).
+- **Menu bar panel:** owner, a mini gauge per fan, temperatures and presets.
+- **Native look:** Light and Dark mode, system materials (Liquid Glass on macOS 26), Reduce
+  Motion and VoiceOver support.
+- **Languages:** English, French, German, Spanish and Simplified Chinese. English and French are
+  checked; the others still need a native speaker's review.
 
----
+## Safety
 
-## 📂 Project Architecture & Code Structure
+The fans go back to macOS automatic control when:
 
-The codebase is organized into clean, single-responsibility files conforming to MVVM patterns:
+- you press **Reset**, or put the last manual fan back to **Auto**;
+- you turn the rules off;
+- you quit the app (including logout, `kill` and Ctrl-C);
+- the app crashes or is force-quit: the privileged service releases the fans within about 5
+  seconds once the app stops checking in;
+- temperature readings stop for 10 seconds;
+- the Mac goes to sleep;
+- a fan write fails (three failures in a row also turn the rules off).
 
-- 📂 **`Core/`**: Core drivers (`SMC.swift`) managing the raw AppleSMC register reads/writes and Silicon unlocking sequences.
-- 📂 **`Models/`**: Shared structs (`FanJSON.swift`) describing deserialized telemetry packages and auto-rules.
-- 📂 **`ViewModels/`**: Orchestration logic (`FanViewModel.swift`) querying sensors, checking authorization, persisting rules, and evaluating automatic triggers.
-- 📂 **`Views/`**: Reusable SwiftUI layout pieces.
-  - `SpinningFanView.swift`: Animated vector fan widget.
-  - `TempMetricCard.swift`: Temperature telemetry indicators.
-  - `FanControlRow.swift`: Single-fan state picking and speed slider row.
-  - `RulesEngineView.swift`: Dynamic rules addition board.
-  - `ContentView.swift`: Window layout coordinator.
-- 📂 **`App/`**: Application Entry Scene (`FanControlApp.swift`) coordinating regular activation and system Menu Bar Extra tray access.
-- 📂 **`Helper/`**: Privilege operations wrapper (`main.swift`) serving as a setuid execution client.
+The app never claims to reproduce Apple's own fan curve, which is private.
+See [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) for what is not yet verified on hardware.
 
----
+## Requirements
 
-## Prerequisites
+- macOS 14 Sonoma or later, on Apple Silicon or Intel.
+- To build: the Swift compiler from Xcode or the Xcode Command Line Tools.
 
-- **Operating System**: macOS 14.0 Sonoma or newer.
-- **Build Tools**: Swift compiler (installed via Xcode or Xcode Command Line Tools).
-
----
-
-## 🛠️ Build and Compilation
-
-Clone the repository and run the automated packager script inside the project directory:
+## Build
 
 ```bash
-# Make the build script executable
-chmod +x build.sh
-
-# Compile and package the application bundle
 ./build.sh
 ```
 
-This compiles `smc-helper` and `FanControl`, drafts the app metadata (`Info.plist`), and processes the visual assets to output a standard application bundle: **`Fan Control.app`**. It normally also creates **`Fan Control.dmg`**. If the local macOS environment cannot create a disk image, it creates **`Fan Control.zip`** instead; unzip it and move the app to Applications.
+This builds a Universal 2 `Fan Control.app` and a `Fan Control.dmg` (or a ZIP if a disk image
+can't be made). Useful settings:
 
-By default, the build script pins the app and helper binaries to macOS 14.0 and creates a Universal 2 bundle for both Intel and Apple Silicon Macs. You can override those defaults when needed:
+| Variable | Default | Use |
+|---|---|---|
+| `ARCHS` | `arm64 x86_64` | `ARCHS=arm64` builds faster. |
+| `SIGNING_IDENTITY` | `-` (ad hoc) | Your "Developer ID Application" identity for distribution. |
+| `TEAM_ID` | unset | Your Team ID. The privileged service then accepts only your signed app. |
+| `NOTARY_PROFILE` | unset | A `notarytool` keychain profile: notarizes and staples the app and DMG. |
+
+A distributable build:
 
 ```bash
-MACOS_DEPLOYMENT_TARGET=14.0 ARCHS="arm64" ./build.sh
+TEAM_ID=ABCDE12345 SIGNING_IDENTITY="Developer ID Application: Your Name (ABCDE12345)" NOTARY_PROFILE=fancontrol ./build.sh
 ```
 
-For a local build without the original developer's signing certificate, use an ad hoc signature:
+Run the unit tests (control logic only) with `swift test`.
 
-```bash
-ARCHS="arm64" SIGNING_IDENTITY="-" ./build.sh
+## First launch
+
+1. Open **Fan Control.app** (move it to Applications first).
+2. Click **Authorize & Enable Fan Adjustments**. The app registers its privileged service, and macOS asks you to allow it
+   in **System Settings › General › Login Items**. Allow it there; the app picks it up on its own.
+3. If the service can't be registered (for example an ad hoc build), the app offers the older
+   helper instead, which asks for your administrator password once.
+
+Reading temperatures and fan speeds needs no permission. Changing the fans does.
+
+## How it works
+
+```
+Fan Control.app ── XPC ──▶ fancontrold (root, launchd)  ──▶ AppleSMC
+       └──────── fallback ──▶ smc-helper (setuid root) ──┘
 ```
 
----
+- **`fancontrold`** is registered with `SMAppService`. It accepts only the Fan Control app (by
+  code signature), serializes every SMC write, and holds a lease: if the app stops renewing it
+  for 5 seconds, or disconnects, the service resets the fans. It also resets them when it starts.
+- **`smc-helper`** is the older fallback, used until the service is verified on hardware.
+- Nothing runs in the kernel: the app uses the existing AppleSMC interface.
 
-## 🚀 How to Run the App
+Code layout and design rules are in [CLAUDE.md](CLAUDE.md); the plan is in
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
-1. **Launch the Application**:
-   Open the application bundle in Finder or launch it from your terminal:
+## Changelog and history
 
-   ```bash
-   open "Fan Control.app"
-   ```
+- [CHANGELOG.md](CHANGELOG.md): changes by version.
+- [docs/FORK_CHANGELOG.md](docs/FORK_CHANGELOG.md): the detailed record of this fork's earlier
+  work, kept as written for the upstream maintainers.
+- [docs/LOCALIZATION.md](docs/LOCALIZATION.md): translations.
 
-2. **Configure Privilege Setup (Required Once)**:
-   Writing custom values to the SMC requires administrative permission. On the first launch, follow these steps to configure access:
-   - Click the orange **"Authorize & Enable Fan Adjustments"** button in the app window.
-   - Enter your macOS administrator password when prompted.
+## Security
 
-   _Alternatively, you can manually set the privileged helper permissions using the command-line:_
+See [SECURITY.md](SECURITY.md).
 
-   ```bash
-   sudo chown root:wheel "Fan Control.app/Contents/MacOS/smc-helper"
-   sudo chmod +s "Fan Control.app/Contents/MacOS/smc-helper"
-   ```
+## License
 
----
-
-## 🔒 Safety & System Restoration
-
-To return your fans to macOS automatic controller management:
-
-- Select **Auto** in the mode picker for individual fans.
-- Click the **"Reset All to Auto"** button at the top/bottom of the window.
-- Quitting the app (including logout and `kill`) returns the fans to Auto first. After a crash or
-  a force quit, the fans stay where they were until Fan Control is opened again, which releases them.
-- If the temperature readings stop for 10 seconds, or the Mac goes to sleep, the app also hands
-  the fans back to macOS.
-
----
-
-## 📄 License
-
-This project is open-source software licensed under the [MIT License](LICENSE).
-
-## Fork and upstream handoff notes
-
-For the full change record, safety notes, local validation, and the proposed
-upstream pull-request split for this fork, see [docs/FORK_CHANGELOG.md](docs/FORK_CHANGELOG.md).
-
-Translation coverage and the standard macOS localization workflow are described
-in [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
+MIT. See [LICENSE](LICENSE). This is a fork of
+[ShahzaibAli02/Fanny-MacOs-FanControl](https://github.com/ShahzaibAli02/Fanny-MacOs-FanControl).

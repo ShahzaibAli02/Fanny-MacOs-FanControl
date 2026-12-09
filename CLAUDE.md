@@ -279,7 +279,7 @@ Target a **native, calm, instrument-panel** look:
   Foundation-only types with no SwiftUI, AppKit, or IOKit imports, so it can be unit-tested
   (and compiled on Linux).
 - No third-party dependencies without discussion.
-- Keep the docs honest: README, `docs/FORK_CHANGELOG.md`, and `docs/KNOWN_ISSUES.md` must match
+- Keep the docs honest: README, `CHANGELOG.md`, `SECURITY.md` and `docs/KNOWN_ISSUES.md` must match
   the code.
 
 ## 8. Hardware test checklist (for any control, SMC, or helper change)
