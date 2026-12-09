@@ -238,8 +238,8 @@ if [ -f "app_icon.png" ]; then
     ICONSET="$STAGING_DIR/AppIcon.iconset"
     mkdir -p "$ICONSET"
     for size in 16 32 128 256 512; do
-        sips -z $size $size app_icon.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-        sips -z $((size * 2)) $((size * 2)) app_icon.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+        sips -s format png -z $size $size app_icon.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+        sips -s format png -z $((size * 2)) $((size * 2)) app_icon.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
     done
     if ! iconutil -c icns "$ICONSET" -o "$RESOURCES_DIR/AppIcon.icns"; then
         echo "Warning: iconutil failed; using a PNG icon."
@@ -305,12 +305,16 @@ ln -s /Applications "$DIST_DIR/Applications"
 # deprecation warning. Older build hosts don't have it, so fall back to hdiutil there.
 create_dmg() {
     local volume_name="Fan Control v$APP_VERSION"
-    if diskutil image create from --help >/dev/null 2>&1; then
-        diskutil image create from --format UDZO --volumeName "$volume_name" \
-            "$DIST_DIR" "Fan Control.dmg"
-    else
-        hdiutil create -volname "$volume_name" -srcfolder "$DIST_DIR" -ov -format UDZO "Fan Control.dmg"
+    # diskutil's option spelling varies between macOS releases, so any failure falls back to
+    # hdiutil rather than straight to a ZIP.
+    rm -f "Fan Control.dmg"
+    if diskutil image create from --help >/dev/null 2>&1 \
+        && diskutil image create from --format UDZO --volumeName "$volume_name" \
+            "$DIST_DIR" "Fan Control.dmg" 2>/dev/null; then
+        return 0
     fi
+    rm -f "Fan Control.dmg"
+    hdiutil create -volname "$volume_name" -srcfolder "$DIST_DIR" -ov -format UDZO "Fan Control.dmg"
 }
 
 if create_dmg; then

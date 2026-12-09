@@ -17,7 +17,7 @@ jobs:
     name: Unit tests
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Swift version
         run: swift --version
       - name: swift test
@@ -27,7 +27,7 @@ jobs:
     name: Build app (arm64, ad hoc)
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Localization consistency
         run: python3 scripts/check_localization.py
       - name: build.sh
@@ -38,7 +38,7 @@ jobs:
       - name: Verify code signature
         run: codesign --verify --deep --strict --verbose=2 "Fan Control.app"
       - name: Upload app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: fan-control-${{ github.sha }}
           path: |
